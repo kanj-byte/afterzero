@@ -4,6 +4,7 @@ import {
   createVolumetricLightMaterial,
   type ArchitecturalMaterials,
 } from '../core/pbrMaterials.js';
+import { buildHumanRig } from '../entities/humanRig.js';
 import type { SpatialAmbienceSource } from '../audio/sound.js';
 import type { ArchitectBlock, ObstacleBox, PhysicsDebris, WorldId } from '../types.js';
 
@@ -481,9 +482,20 @@ export function createHavenWorld(
   addSolidBox(group, cmdX - 2.5, 0.65, cmdZ + 8.6, 4.2, 1.2, 0.85, mats.weatheredConcrete);
   addSolidBox(group, cmdX + 4.0, 0.65, cmdZ + 8.6, 3.6, 1.2, 0.85, mats.hazardStripe);
 
-  // Commander Vance positioned beside the war-table inside Command Bastion
+  // Commander Elias Vance positioned beside the war-table inside Command Bastion
   const commanderPos = new THREE.Vector3(cmdX + 2.8, 0.25, cmdZ + 1.8);
-  const commander = cloneModel(assets.models.npcCommander);
+  const commanderRig = buildHumanRig({
+    jacketColor: 0x353c34,
+    armorColor: 0x2d322e,
+    pantsColor: 0x242622,
+    skinColor: 0xc29172,
+    hairColor: 0x545659,
+    scarfColor: 0x4a3d2e,
+    hairStyle: 'buzz',
+    tacticalGear: true,
+    scale: 1.03,
+  });
+  const commander = commanderRig.root;
   commander.position.copy(commanderPos);
   commander.rotation.y = Math.PI * 0.25;
   group.add(commander);
@@ -586,7 +598,18 @@ export function createHavenWorld(
     obstacles.push({ x: cx, z: cz, radius: 1.25, height: 4.4 });
   }
   const lyraPos = new THREE.Vector3(labX + 2.6, 0.2, labZ - 2.0);
-  const lyra = cloneModel(assets.models.npcCommander);
+  const lyraRig = buildHumanRig({
+    jacketColor: 0x62707a,
+    armorColor: 0x38454e,
+    pantsColor: 0x252c33,
+    skinColor: 0xd4aa8d,
+    hairColor: 0x161414,
+    scarfColor: 0x294452,
+    hairStyle: 'bob',
+    tacticalGear: false,
+    scale: 0.94,
+  });
+  const lyra = lyraRig.root;
   lyra.position.copy(lyraPos);
   lyra.rotation.y = Math.PI * 0.72;
   group.add(lyra);
@@ -660,7 +683,18 @@ export function createHavenWorld(
   group.add(forgeFurnace, forgeCore, bench);
   obstacles.push({ x: armoryPos.x - 2.6, z: armoryPos.z - 2.3, radius: 1.5, height: 2.4 });
 
-  const rookNpc = cloneModel(assets.models.npcCommander);
+  const rookRig = buildHumanRig({
+    jacketColor: 0x563f2e,
+    armorColor: 0x3b332d,
+    pantsColor: 0x282624,
+    skinColor: 0x8e6045,
+    hairColor: 0x181412,
+    scarfColor: 0x6e472b,
+    hairStyle: 'buzz',
+    tacticalGear: true,
+    scale: 1.05,
+  });
+  const rookNpc = rookRig.root;
   rookNpc.position.copy(rookPos);
   rookNpc.rotation.y = -Math.PI * 0.68;
   group.add(rookNpc);
@@ -853,7 +887,18 @@ export function createHavenWorld(
 
   // Scout Mara Okafor positioned on the Elevated Observation Overlook!
   const maraPos = new THREE.Vector3(-14.2, obsY, 28.5);
-  const maraNpc = cloneModel(assets.models.player);
+  const maraRig = buildHumanRig({
+    jacketColor: 0x5c4f3d,
+    armorColor: 0x363a3e,
+    pantsColor: 0x26282a,
+    skinColor: 0x734a34,
+    hairColor: 0x151110,
+    scarfColor: 0x753c2e,
+    hairStyle: 'braid_bun',
+    tacticalGear: true,
+    scale: 0.96,
+  });
+  const maraNpc = maraRig.root;
   maraNpc.position.copy(maraPos);
   maraNpc.rotation.y = Math.PI * 0.82;
   group.add(maraNpc);
@@ -1035,6 +1080,15 @@ export function createHavenWorld(
   // =========================================================================
   // 13. 20 LIVING, VARIED SETTLEMENT NPCs (Waypoints, Engineers, Scientists, Guards, Merchants, Conversations)
   // =========================================================================
+  const skinPalette = [0xc99a7a, 0x8f5f44, 0xd8b193, 0x6b4531, 0xb68666];
+  const hairPalette = [0x1b1714, 0x3b2a1e, 0x524c47, 0x121010, 0x5e4128];
+  const hairStyles: Array<'short_swept' | 'bob' | 'buzz' | 'braid_bun'> = [
+    'short_swept',
+    'bob',
+    'buzz',
+    'braid_bun',
+  ];
+  let npcIdx = 0;
   const addNpc = (
     role: HavenNpcRole,
     pos: THREE.Vector3,
@@ -1043,20 +1097,19 @@ export function createHavenWorld(
     useCommanderModel = false,
     tintHex?: number
   ) => {
+    const idx = npcIdx++;
     const sg = new THREE.Group();
-    const sm = cloneModel(useCommanderModel ? assets.models.npcCommander : assets.models.player);
-    sm.scale.setScalar(0.95);
-    if (tintHex !== undefined) {
-      sm.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-          obj.material = obj.material.clone();
-          const em = obj.material.emissive;
-          if ((em.r + em.g + em.b) * obj.material.emissiveIntensity < 0.15) {
-            obj.material.color.setHex(tintHex);
-          }
-        }
-      });
-    }
+    const rig = buildHumanRig({
+      jacketColor: tintHex ?? (useCommanderModel ? 0x35404a : 0x464e56),
+      armorColor: role === 'guard' ? 0x2a313a : 0x3b3d40,
+      pantsColor: idx % 2 === 0 ? 0x25282c : 0x2e2a26,
+      skinColor: skinPalette[idx % skinPalette.length],
+      hairColor: hairPalette[idx % hairPalette.length],
+      hairStyle: hairStyles[idx % hairStyles.length],
+      tacticalGear: role === 'guard' || role === 'engineer',
+      scale: 0.94 + (idx % 3) * 0.03,
+    });
+    const sm = rig.root;
     sg.add(sm);
     sg.position.copy(pos);
     sm.rotation.y = yaw;
@@ -1069,15 +1122,15 @@ export function createHavenWorld(
       wpIndex: 0,
       pauseTimer: Math.random() * 2.5,
       baseYaw: yaw,
-      speed: 2.1 + Math.random() * 1.1,
+      speed: 2.0 + Math.random() * 1.0,
       walkPhase: Math.random() * 6.28,
       sparkTimer: 1 + Math.random() * 3,
-      legL: sm.getObjectByName('LegL') ?? sm.getObjectByName('Leg_-1') ?? null,
-      legR: sm.getObjectByName('LegR') ?? sm.getObjectByName('Leg_1') ?? null,
-      armL: sm.getObjectByName('ArmL') ?? sm.getObjectByName('Arm_-1') ?? null,
-      armR: sm.getObjectByName('ArmR') ?? sm.getObjectByName('Arm_1') ?? null,
-      head: sm.getObjectByName('Head') ?? null,
-      torso: sm.getObjectByName('Torso') ?? null,
+      legL: rig.legL,
+      legR: rig.legR,
+      armL: rig.armL,
+      armR: rig.armR,
+      head: rig.head,
+      torso: rig.chest,
     });
   };
 

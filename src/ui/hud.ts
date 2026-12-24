@@ -23,6 +23,13 @@ import {
   type Revelation,
 } from '../story/campaignData.js';
 import {
+  CAMPAIGN_SEQUENCE,
+  CHAPTER_PLANS,
+  getMissionBriefing,
+  getNextDimension,
+  type CommsMessage,
+} from '../story/campaignDirector.js';
+import {
   CRAFT_RECIPES,
   SYMBIOTE_ABILITIES,
   SYMBIOTE_MUTATIONS,
@@ -57,6 +64,7 @@ import type {
 
 export interface HudCallbacks {
   onPlayHaven: () => void;
+  onContinueCampaign: () => void;
   onStartPrologue: () => void;
   onDeployWorld: (world: WorldId) => void;
   onOpenRealmZero: (blueprint?: RealmZeroBlueprint) => void;
@@ -169,6 +177,12 @@ export class HudManager {
   private worldLabel = document.getElementById('hud-world-label')!;
   private objTitle = document.getElementById('hud-obj-title')!;
   private objSub = document.getElementById('hud-obj-sub')!;
+  private objTask = document.getElementById('hud-obj-task')!;
+  private objHint = document.getElementById('hud-obj-hint')!;
+  private commsBar = document.getElementById('comms-bar')!;
+  private commsSpeaker = document.getElementById('comms-speaker')!;
+  private commsText = document.getElementById('comms-text')!;
+  private guideTipPill = document.getElementById('guide-tip-pill')!;
   private compassHeading = document.getElementById('compass-heading')!;
   private compassTarget = document.getElementById('compass-target')!;
   private waveTag = document.getElementById('hud-wave-tag')!;
@@ -191,6 +205,8 @@ export class HudManager {
   private alertTimer = 0;
   private comboTimer = 0;
   private whisperTimer = 0;
+  private commsQueue: Array<{ speaker: string; line: string; duration: number }> = [];
+  private commsTimer = 0;
   private menuVisible = false;
   private lastSave!: SaveData;
   private cb: HudCallbacks;
@@ -271,11 +287,7 @@ export class HudManager {
   private bindStaticButtons(): void {
     document.getElementById('btn-play')!.addEventListener('click', () => {
       this.cb.onUiClick();
-      if (!this.lastSave?.prologueCompleted) {
-        this.cb.onStartPrologue();
-      } else {
-        this.cb.onPlayHaven();
-      }
+      this.cb.onContinueCampaign();
     });
     document.getElementById('btn-prologue')!.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -287,7 +299,7 @@ export class HudManager {
     });
     document.getElementById('btn-quick-impact')!.addEventListener('click', () => {
       this.cb.onUiClick();
-      this.cb.onDeployWorld('impact');
+      this.cb.onPlayHaven();
     });
     document.getElementById('btn-story')!.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -445,6 +457,19 @@ export class HudManager {
     this.supplyCureVal.textContent = String(save.cureSerums);
     this.supplySuppressVal.textContent = String(save.suppressorCharges);
     this.supplyMedVal.textContent = String(save.medInjectors);
+
+    const playLbl = document.getElementById('btn-play-label');
+    if (playLbl) {
+      const ch = save.campaignChapter ?? 0;
+      if (ch <= 0 && !save.prologueCompleted) {
+        playLbl.textContent = 'START CAMPAIGN — PROLOGUE & DIMENSION 1';
+      } else if (ch >= 1 && ch <= 8) {
+        const w = CAMPAIGN_SEQUENCE[ch - 1] ?? 'impact';
+        playLbl.textContent = `CONTINUE CAMPAIGN — CH. ${ch}: ${w.toUpperCase()}`;
+      } else {
+        playLbl.textContent = 'CONTINUE JOURNEY — THE LAST HAVEN';
+      }
+    }
 
     const wDef = getWeaponDef(save.equippedWeapon);
     const wRank = save.weaponRanks[save.equippedWeapon] ?? 1;
@@ -676,13 +701,48 @@ export class HudManager {
     this.gatewayCard.classList.remove('hidden');
   }
 
+  public queueComms(messages: CommsMessage[], durationPerLine = 5.4): void {
+    for (const m of messages) {
+      this.commsQueue.push({ speaker: m.speaker, line: m.line, duration: durationPerLine });
+    }
+    if (this.commsTimer <= 0) {
+      this.advanceCommsQueue();
+    }
+  }
+
+  private advanceCommsQueue(): void {
+    const next = this.commsQueue.shift();
+    if (!next) {
+      this.commsTimer = 0;
+      this.commsBar.classList.add('hidden');
+      return;
+    }
+    this.commsSpeaker.textContent = next.speaker;
+    this.commsText.textContent = next.line;
+    this.commsBar.classList.remove('hidden');
+    this.commsTimer = next.duration;
+  }
+
+  public setGuidedTip(text: string | null): void {
+    if (text) {
+      this.guideTipPill.textContent = text;
+      this.guideTipPill.classList.remove('hidden');
+    } else {
+      this.guideTipPill.classList.add('hidden');
+    }
+  }
+
   public clearTransientBanners(): void {
     this.alertTimer = 0;
     this.comboTimer = 0;
     this.whisperTimer = 0;
+    this.commsTimer = 0;
+    this.commsQueue = [];
     this.alertBanner.classList.add('hidden');
     this.comboBanner.classList.add('hidden');
     this.whisperBanner.classList.add('hidden');
+    this.commsBar.classList.add('hidden');
+    this.guideTipPill.classList.add('hidden');
     this.eventBanner.classList.add('hidden');
     this.bossIntroCard.classList.add('hidden');
     this.gatewayCard.classList.add('hidden');
@@ -1504,6 +1564,11 @@ export class HudManager {
         ? CHAPTER_NARRATIVES[worldId as PlayableDimensionId]
         : null;
     const isFinal = victory && worldId === 'singularity';
+    const nextDim =
+      victory && worldId !== 'haven' && worldId !== 'multiverse_hub' && worldId !== 'realm_zero'
+        ? getNextDimension(worldId as PlayableDimensionId)
+        : null;
+    const nextDimPlan = nextDim ? CHAPTER_PLANS[nextDim] : null;
     const ending = isFinal ? resolveCampaignEnding(this.lastSave.storyChoices, this.lastSave.evolutionPath) : null;
 
     this.modalContent.innerHTML = `
@@ -1555,7 +1620,8 @@ export class HudManager {
           : ''
       }
       <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
-        <button id="end-worlds" class="btn btn-violet" type="button">NEXT DIMENSION</button>
+        ${nextDimPlan ? `<button id="end-next-chapter" class="btn btn-green" type="button">ADVANCE TO CH. ${nextDimPlan.chapterNumber}: ${escapeHtml(nextDimPlan.worldId.toUpperCase())} ▶</button>` : ''}
+        <button id="end-worlds" class="btn btn-violet" type="button">DIMENSION SELECT</button>
         <button id="end-retry" class="btn btn-amber" type="button">${victory ? 'REPLAY WORLD' : 'RETRY MISSION'}</button>
         <button id="end-haven" class="btn btn-primary" type="button">RETURN TO LAST HAVEN</button>
       </div>
@@ -1570,6 +1636,12 @@ export class HudManager {
           btn.style.borderColor = 'var(--green)';
         }
       });
+    });
+    document.getElementById('end-next-chapter')?.addEventListener('click', () => {
+      if (nextDim) {
+        this.closeModal();
+        this.cb.onDeployWorld(nextDim);
+      }
     });
     document.getElementById('end-worlds')!.addEventListener('click', () => this.openWorldsModal());
     document.getElementById('end-retry')!.addEventListener('click', () => {
@@ -1630,6 +1702,10 @@ export class HudManager {
       this.whisperTimer -= data.dt;
       if (this.whisperTimer <= 0) this.whisperBanner.classList.add('hidden');
     }
+    if (this.commsTimer > 0) {
+      this.commsTimer -= data.dt;
+      if (this.commsTimer <= 0) this.advanceCommsQueue();
+    }
 
     const hpPct = Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100));
     this.hpFill.style.width = `${hpPct}%`;
@@ -1685,58 +1761,47 @@ export class HudManager {
     this.infVignette.style.opacity = String(infOpacity);
     this.surgeVignette.style.opacity = data.surgeActive ? '0.85' : '0';
 
-    const meta = WORLDS.find((w) => w.id === data.world);
+    const briefing = getMissionBriefing(
+      data.world,
+      data.missionPhase,
+      data.relaysStabilized,
+      data.relaysTotal,
+      this.lastSave?.campaignChapter ?? 1,
+      data.districtLabel
+    );
+    this.worldLabel.textContent = briefing.chapterLabel;
+    this.objTitle.textContent = briefing.missionTitle;
+    this.objSub.textContent = briefing.storyContext;
+    this.objTask.textContent = briefing.activeTask;
+    if (briefing.hint) {
+      this.objHint.textContent = briefing.hint;
+      this.objHint.classList.remove('hidden');
+    } else {
+      this.objHint.classList.add('hidden');
+    }
+
     if (data.missionPhase === 'prologue_training') {
-      this.worldLabel.textContent = 'PROLOGUE // LAST HAVEN FIELD TRAINING';
-      this.objTitle.textContent = 'Complete Vanguard Combat Calibration';
-      this.objSub.textContent = 'Follow Commander Vance’s training checklist below';
       this.waveTag.textContent = 'PROLOGUE';
     } else if (data.world === 'haven') {
-      this.worldLabel.textContent = data.districtLabel
-        ? `THE LAST HAVEN // ${data.districtLabel}`
-        : 'THE LAST HAVEN // SURVIVOR CIVILIZATION';
-      this.objTitle.textContent = 'Explore Last Haven or Transit to Multiverse Hub';
-      this.objSub.textContent = 'Command • Medical • Research • Market • Sub-Level • Landing Pad • North Gate';
       this.waveTag.textContent = data.infectionStage >= 3 ? 'QUARANTINE ALERT!' : 'SANCTUARY';
     } else if (data.world === 'multiverse_hub') {
-      this.worldLabel.textContent = 'THE MULTIVERSE HUB // DIMENSIONAL NEXUS';
-      this.objTitle.textContent = 'Select a Dimensional World Gateway';
-      this.objSub.textContent = 'Approach any of the 8 bespoke World Gateways to inspect & initiate transit';
       this.waveTag.textContent = 'CONVERGENCE';
     } else if (data.world === 'realm_zero') {
-      this.worldLabel.textContent = 'REALM ZERO // CREATOR UNIVERSE';
-      this.objTitle.textContent =
-        data.missionPhase === 'creator_build' ? '3D World Builder Active' : 'Play-Testing Custom World';
-      this.objSub.textContent =
-        data.missionPhase === 'creator_build'
-          ? 'Aim & press [B] or PLACE to build • Toggle TEST PLAY to run your level'
-          : `Stabilize Relays (${data.relaysStabilized}/${data.relaysTotal}) & battle spawned threats`;
       this.waveTag.textContent = data.missionPhase === 'creator_build' ? 'BUILD MODE' : 'PLAY TEST';
+    } else if (data.missionPhase === 'chapter_arrival') {
+      this.waveTag.textContent = 'INVESTIGATE';
+    } else if (data.missionPhase === 'impact_relays') {
+      this.waveTag.textContent = `RELAYS ${data.relaysStabilized}/${data.relaysTotal}`;
+    } else if (data.missionPhase === 'impact_boss') {
+      this.waveTag.textContent = 'BOSS ENCOUNTER';
+    } else if (data.missionPhase === 'chorus_boss') {
+      this.waveTag.textContent = 'FINAL BOSS';
+    } else if (data.missionPhase === 'chapter_gateway') {
+      this.waveTag.textContent = 'GATEWAY OPEN';
+    } else if (data.missionPhase === 'world_collapse') {
+      this.waveTag.textContent = 'COLLAPSING!';
     } else {
-      const dimId = data.world as PlayableDimensionId;
-      const chObj = CHAPTER_ARRIVAL_OBJECTIVES[dimId];
-      this.worldLabel.textContent = `${meta?.name ?? data.world.toUpperCase()} // ${meta?.subtitle.toUpperCase() ?? ''}`;
-      if (data.missionPhase === 'impact_relays') {
-        this.objTitle.textContent = `${chObj?.relays ?? 'Stabilize Relays'} (${data.relaysStabilized}/${data.relaysTotal})`;
-        this.objSub.textContent = chObj?.landing ?? `Watch ${data.envLabel} & collect Lore Terminals`;
-        this.waveTag.textContent = `RELAYS ${data.relaysStabilized}/${data.relaysTotal}`;
-      } else if (data.missionPhase === 'impact_boss') {
-        this.objTitle.textContent = chObj?.boss ?? `Defeat ${data.bossName}`;
-        this.objSub.textContent = 'Parry [X], Dodge [V], fire Rift Carbine [RMB/K] & chain Combos!';
-        this.waveTag.textContent = 'BOSS ENCOUNTER';
-      } else if (data.missionPhase === 'chorus_boss') {
-        this.objTitle.textContent = 'DEFEAT THE CHORUS — HEART OF THE FRACTURE';
-        this.objSub.textContent = 'The quarantine seal broke. End the Collapse once and for all!';
-        this.waveTag.textContent = 'FINAL BOSS';
-      } else if (data.missionPhase === 'world_collapse') {
-        this.objTitle.textContent = chObj?.escape ?? 'ESCAPE THROUGH EXTRACTION PORTAL!';
-        this.objSub.textContent = 'Follow the green beacon — sprint, Phase Dash & Rift Portal out!';
-        this.waveTag.textContent = 'COLLAPSING!';
-      } else {
-        this.objTitle.textContent = `${meta?.name ?? 'Dimension'} Stabilized!`;
-        this.objSub.textContent = 'Return to Last Haven or jump to the next Apocalypse';
-        this.waveTag.textContent = 'VICTORY';
-      }
+      this.waveTag.textContent = 'VICTORY';
     }
 
     this.compassHeading.textContent = data.compassDir;

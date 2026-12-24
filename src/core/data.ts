@@ -492,6 +492,10 @@ export const DEFAULT_SAVE: SaveData = {
   relaysStabilizedTotal: 0,
   bossesDefeated: 0,
   prologueCompleted: false,
+  campaignChapter: 0,
+  campaignStep: 'arrival',
+  activeCampaignWorld: 'impact',
+  seenGuidedTips: [],
   completedWorlds: [],
   unlockedWorlds: [
     'haven',

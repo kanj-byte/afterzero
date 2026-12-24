@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import type { VisualContextMode } from '../types.js';
 
 export type GradeWorldKey =
   | 'title'
@@ -26,125 +27,125 @@ export interface GradeProfile {
 }
 
 export const GRADE_PROFILES: Record<GradeWorldKey, GradeProfile> = {
-  // Filmic teal-orange split-tone
+  // Grounded cinematic grading profiles — clean contrast, low grain, zero muddy haze
   title: {
-    lift: [-0.012, 0.008, 0.018],
-    gamma: [1.01, 1.0, 0.98],
-    gain: [1.07, 1.01, 0.92],
-    saturation: 1.1,
-    contrast: 1.09,
-    vignette: 0.42,
-    grain: 0.022,
-  },
-  // Grounded golden-hour daylight with cool slate shadows (RDR2 / Jedi: Survivor tone)
-  haven: {
-    lift: [-0.004, 0.002, 0.009],
-    gamma: [1.0, 1.0, 1.01],
-    gain: [1.06, 1.02, 0.96],
-    saturation: 0.98,
-    contrast: 1.05,
-    vignette: 0.22,
-    grain: 0.012,
-  },
-  // Monumental dimensional cathedral: deep obsidian shadows, crisp silver-cyan stone highlights
-  multiverse_hub: {
-    lift: [-0.008, 0.002, 0.018],
-    gamma: [0.96, 1.0, 1.06],
-    gain: [0.98, 1.04, 1.1],
+    lift: [-0.006, 0.003, 0.008],
+    gamma: [1.0, 1.0, 0.99],
+    gain: [1.04, 1.01, 0.96],
     saturation: 1.02,
+    contrast: 1.07,
+    vignette: 0.24,
+    grain: 0.008,
+  },
+  // Grounded golden-hour daylight with crisp slate shadows (RDR2 / TLOU tone)
+  haven: {
+    lift: [-0.003, 0.001, 0.005],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.03, 1.01, 0.98],
+    saturation: 0.97,
+    contrast: 1.05,
+    vignette: 0.14,
+    grain: 0.006,
+  },
+  // Monumental dimensional cathedral: clean obsidian shadows, crisp silver-stone highlights
+  multiverse_hub: {
+    lift: [-0.005, 0.001, 0.01],
+    gamma: [0.98, 1.0, 1.03],
+    gain: [1.0, 1.02, 1.05],
+    saturation: 0.98,
+    contrast: 1.08,
+    vignette: 0.2,
+    grain: 0.007,
+  },
+  // Ruined city afternoon ash-amber light, crisp dark debris shadows
+  impact: {
+    lift: [-0.008, 0.002, 0.006],
+    gamma: [1.01, 0.99, 0.97],
+    gain: [1.06, 1.0, 0.93],
+    saturation: 1.0,
+    contrast: 1.08,
+    vignette: 0.2,
+    grain: 0.01,
+  },
+  // Crisp cold glacial blue daylight, high visibility
+  whiteout: {
+    lift: [0.004, 0.01, 0.018],
+    gamma: [0.98, 1.0, 1.03],
+    gain: [0.99, 1.01, 1.04],
+    saturation: 0.88,
+    contrast: 1.05,
+    vignette: 0.16,
+    grain: 0.007,
+  },
+  // Sharp volcanic basalt & amber firelight, clean readability
+  inferno: {
+    lift: [0.002, -0.008, -0.012],
+    gamma: [1.03, 0.97, 0.93],
+    gain: [1.08, 0.99, 0.9],
+    saturation: 1.06,
     contrast: 1.1,
-    vignette: 0.34,
+    vignette: 0.24,
+    grain: 0.01,
+  },
+  // Clear abyssal teal submerged light, crisp architecture silhouettes
+  drowning: {
+    lift: [-0.01, 0.006, 0.01],
+    gamma: [0.94, 1.02, 1.04],
+    gain: [0.94, 1.04, 1.06],
+    saturation: 1.02,
+    contrast: 1.02,
+    vignette: 0.24,
+    grain: 0.008,
+  },
+  // Crisp deep twilight slate & controlled cosmic contrast
+  voidfall: {
+    lift: [0.006, -0.003, 0.014],
+    gamma: [0.99, 0.98, 1.04],
+    gain: [0.96, 1.03, 1.07],
+    saturation: 1.04,
+    contrast: 1.08,
+    vignette: 0.22,
+    grain: 0.008,
+  },
+  // Natural overgrown daylight forest emerald & dark earth
+  extinction: {
+    lift: [-0.008, 0.008, 0.002],
+    gamma: [0.97, 1.03, 0.96],
+    gain: [1.03, 1.05, 0.94],
+    saturation: 1.04,
+    contrast: 1.06,
+    vignette: 0.18,
+    grain: 0.009,
+  },
+  // Gritty desaturated steel-olive battlefield daylight
+  warfront: {
+    lift: [-0.006, -0.002, -0.008],
+    gamma: [1.01, 1.0, 0.95],
+    gain: [1.04, 1.02, 0.95],
+    saturation: 0.84,
+    contrast: 1.09,
+    vignette: 0.22,
     grain: 0.014,
   },
-  // Ember-orange highlights, smoky cool-teal shadows, subtle grit
-  impact: {
-    lift: [-0.014, 0.006, 0.012],
-    gamma: [1.02, 0.99, 0.96],
-    gain: [1.1, 0.99, 0.88],
-    saturation: 1.08,
-    contrast: 1.1,
-    vignette: 0.38,
-    grain: 0.032,
-  },
-  // Crisp cold desaturated glacial blue, lifted shadows
-  whiteout: {
-    lift: [0.008, 0.02, 0.034],
-    gamma: [0.96, 1.01, 1.06],
-    gain: [0.97, 1.02, 1.08],
-    saturation: 0.82,
-    contrast: 1.03,
-    vignette: 0.3,
-    grain: 0.018,
-  },
-  // High-contrast volcanic amber/crimson, deep shadows
-  inferno: {
-    lift: [0.004, -0.016, -0.022],
-    gamma: [1.05, 0.94, 0.89],
-    gain: [1.14, 0.97, 0.84],
-    saturation: 1.16,
-    contrast: 1.16,
-    vignette: 0.44,
-    grain: 0.028,
-  },
-  // Deep abyssal teal/emerald, soft contrast
-  drowning: {
-    lift: [-0.016, 0.01, 0.016],
-    gamma: [0.91, 1.03, 1.05],
-    gain: [0.9, 1.06, 1.08],
-    saturation: 1.06,
-    contrast: 0.94,
-    vignette: 0.46,
-    grain: 0.02,
-  },
-  // Cosmic violet shadows, electric cyan highlights
-  voidfall: {
-    lift: [0.014, -0.006, 0.028],
-    gamma: [0.99, 0.97, 1.06],
-    gain: [0.92, 1.07, 1.12],
-    saturation: 1.14,
-    contrast: 1.1,
-    vignette: 0.44,
-    grain: 0.02,
-  },
-  // Bioluminescent lush emerald with toxic yellow-green highlights
-  extinction: {
-    lift: [-0.012, 0.014, 0.004],
-    gamma: [0.95, 1.05, 0.94],
-    gain: [1.06, 1.11, 0.88],
-    saturation: 1.16,
-    contrast: 1.07,
-    vignette: 0.36,
-    grain: 0.024,
-  },
-  // Gritty desaturated military olive/khaki with stronger film grain
-  warfront: {
-    lift: [-0.008, -0.002, -0.012],
-    gamma: [1.02, 1.01, 0.93],
-    gain: [1.05, 1.02, 0.91],
-    saturation: 0.76,
-    contrast: 1.12,
-    vignette: 0.42,
-    grain: 0.056,
-  },
-  // High-contrast cyber magenta/cyan neon
+  // Clean stark architectural dark-steel & controlled crimson accent
   singularity: {
-    lift: [0.014, -0.01, 0.022],
-    gamma: [1.03, 0.95, 1.06],
-    gain: [1.1, 0.97, 1.12],
-    saturation: 1.22,
-    contrast: 1.17,
-    vignette: 0.4,
-    grain: 0.022,
+    lift: [0.006, -0.004, 0.01],
+    gamma: [1.01, 0.98, 1.03],
+    gain: [1.05, 0.99, 1.06],
+    saturation: 1.04,
+    contrast: 1.11,
+    vignette: 0.22,
+    grain: 0.008,
   },
-  // Clean electric cyan-violet architect grid aesthetic
+  // Clean architect daylight studio grid
   realm_zero: {
-    lift: [0.008, 0.002, 0.02],
-    gamma: [0.96, 1.02, 1.06],
-    gain: [0.95, 1.06, 1.1],
-    saturation: 1.1,
-    contrast: 1.08,
-    vignette: 0.28,
-    grain: 0.01,
+    lift: [0.004, 0.002, 0.01],
+    gamma: [0.98, 1.01, 1.03],
+    gain: [0.98, 1.03, 1.05],
+    saturation: 1.02,
+    contrast: 1.06,
+    vignette: 0.16,
+    grain: 0.005,
   },
 };
 
@@ -230,6 +231,8 @@ uniform float uSurge;
 uniform float uLetterbox;
 uniform float uUnderwater;
 uniform float uPortalTransit;
+uniform float uSharpness;
+uniform float uClarityContrast;
 
 varying vec2 vUv;
 
@@ -270,52 +273,48 @@ void main() {
 
   vec2 sampleUv = vUv;
 
-  // 1) Underwater gentle UV sine wobble (faded near borders to avoid clamp smear)
+  // 1) Subtle underwater gentle UV shimmer (very restrained to preserve razor sharpness)
   if (uUnderwater > 0.001) {
-    float borderFade = smoothstep(0.0, 0.04, sampleUv.x)
-      * smoothstep(0.0, 0.04, 1.0 - sampleUv.x)
-      * smoothstep(0.0, 0.04, sampleUv.y)
-      * smoothstep(0.0, 0.04, 1.0 - sampleUv.y);
+    float borderFade = smoothstep(0.0, 0.05, sampleUv.x)
+      * smoothstep(0.0, 0.05, 1.0 - sampleUv.x)
+      * smoothstep(0.0, 0.05, sampleUv.y)
+      * smoothstep(0.0, 0.05, 1.0 - sampleUv.y);
     vec2 wobble = vec2(
-      sin(sampleUv.y * 14.0 + uTime * 2.4) * 0.0042 + sin(sampleUv.y * 27.0 - uTime * 1.7) * 0.0016,
-      cos(sampleUv.x * 11.0 + uTime * 2.0) * 0.0032
+      sin(sampleUv.y * 12.0 + uTime * 2.0) * 0.0011,
+      cos(sampleUv.x * 10.0 + uTime * 1.6) * 0.0008
     );
     sampleUv += wobble * uUnderwater * borderFade;
   }
 
-  // 2) Infection stage 3+ subtle organic edge warp
-  if (stage3Plus > 0.001) {
+  // 2) Infection stage 4 subtle peripheral pulse only (never blurs center gameplay area)
+  if (stage4 > 0.001) {
     float angInf = atan(aspectCentered.y, aspectCentered.x + 1e-6);
-    float edgeWarpMask = smoothstep(0.45, 1.35, edgeR);
-    float warpWave = sin(angInf * 5.0 + uTime * 2.8) * 0.65 + cos(angInf * 9.0 - uTime * 2.1) * 0.35;
-    float warpAmp = (0.0045 * stage3Plus + 0.004 * stage4) * (0.75 + 0.25 * heartbeat);
-    sampleUv += uvRadialDir * (warpWave * warpAmp * edgeWarpMask);
+    float edgeWarpMask = smoothstep(0.72, 1.4, edgeR);
+    float warpWave = sin(angInf * 5.0 + uTime * 2.4) * 0.65 + cos(angInf * 9.0 - uTime * 1.9) * 0.35;
+    sampleUv += uvRadialDir * (warpWave * 0.0022 * stage4 * edgeWarpMask);
   }
 
-  // 3) FractureWarp expanding circular ripple lens distortion
+  // 3) FractureWarp controlled refractive ripple ring (only during Fracture ability cast)
   float fractureRing = 0.0;
   if (uFractureWarp > 0.001) {
-    float waveRadius = uFractureAge * 2.95;
+    float waveRadius = uFractureAge * 3.1;
     float ringDist = aspectR - waveRadius;
-    float ringEnv = exp(-ringDist * ringDist * 14.0);
-    float rippleWave = sin(ringDist * 22.0) * exp(-abs(ringDist) * 5.5);
-    fractureRing = clamp(ringEnv + abs(rippleWave) * 0.45, 0.0, 1.0);
-    float displace = (ringDist * ringEnv * 0.048 + rippleWave * 0.012) * uFractureWarp;
+    float ringEnv = exp(-ringDist * ringDist * 18.0);
+    fractureRing = clamp(ringEnv, 0.0, 1.0);
+    float displace = ringDist * ringEnv * 0.024 * uFractureWarp;
     sampleUv -= uvRadialDir * displace;
   }
 
   sampleUv = clamp(sampleUv, vec2(0.001), vec2(0.999));
 
-  // 4) Scene sample with 3-tap Chromatic Aberration when active (1 tap otherwise)
-  float caStrength = uDamagePulse * 0.0065
-    + stage3Plus * 0.0045
-    + stage4 * (0.0055 + 0.0025 * heartbeat)
-    + fractureRing * uFractureWarp * 0.016;
+  // 4) Sharp scene sample — Chromatic Aberration strictly restrained to outer edges during heavy impacts/warps
+  float caStrength = uDamagePulse * 0.0032
+    + fractureRing * uFractureWarp * 0.0065;
 
   vec3 col;
   float alpha;
   if (caStrength > 0.0002) {
-    vec2 caOffset = centered * (caStrength * (0.45 + 0.85 * edgeR));
+    vec2 caOffset = centered * (caStrength * smoothstep(0.35, 1.2, edgeR));
     vec2 uvR = clamp(sampleUv + caOffset, vec2(0.001), vec2(0.999));
     vec2 uvB = clamp(sampleUv - caOffset, vec2(0.001), vec2(0.999));
     vec4 centerTap = texture2D(tDiffuse, sampleUv);
@@ -331,17 +330,18 @@ void main() {
     alpha = centerTap.a;
   }
 
-  // 5) TimeSlow radial blur (max 6 taps total, strictly inside uTimeSlow > 0.01 branch)
-  if (uTimeSlow > 0.01) {
-    float radialEdge = smoothstep(0.18, 1.25, edgeR);
-    vec2 radialStep = (vec2(0.5) - sampleUv) * (0.032 * uTimeSlow * radialEdge);
-    vec3 blurAccum = col;
-    blurAccum += texture2D(tDiffuse, clamp(sampleUv + radialStep * 0.2, vec2(0.001), vec2(0.999))).rgb;
-    blurAccum += texture2D(tDiffuse, clamp(sampleUv + radialStep * 0.4, vec2(0.001), vec2(0.999))).rgb;
-    blurAccum += texture2D(tDiffuse, clamp(sampleUv + radialStep * 0.6, vec2(0.001), vec2(0.999))).rgb;
-    blurAccum += texture2D(tDiffuse, clamp(sampleUv + radialStep * 0.8, vec2(0.001), vec2(0.999))).rgb;
-    blurAccum += texture2D(tDiffuse, clamp(sampleUv + radialStep * 1.0, vec2(0.001), vec2(0.999))).rgb;
-    col = mix(col, blurAccum * (1.0 / 6.0), clamp(uTimeSlow * 0.82, 0.0, 0.82));
+  // 5) Contrast-Adaptive Sharpening (CAS) — crisp characters, faces, fabrics & textures without halos
+  if (uSharpness > 0.005 && uPortalTransit < 0.15) {
+    vec2 px = 1.0 / max(uResolution, vec2(1.0));
+    vec3 n = texture2D(tDiffuse, clamp(sampleUv + vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
+    vec3 s = texture2D(tDiffuse, clamp(sampleUv - vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
+    vec3 e = texture2D(tDiffuse, clamp(sampleUv + vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+    vec3 w = texture2D(tDiffuse, clamp(sampleUv - vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+    vec3 avg = (n + s + e + w) * 0.25;
+    vec3 diff = col - avg;
+    // Clamp high-contrast spikes so edges sharpen cleanly without ringing
+    vec3 clampedDiff = clamp(diff, vec3(-0.18), vec3(0.18));
+    col = max(col + clampedDiff * uSharpness, vec3(0.0));
   }
 
   col = max(col, vec3(0.0));
@@ -354,8 +354,8 @@ void main() {
   float shadowMask = exp(-lumaPreLift * 4.5);
   col = max(col + uLift * 0.25 * shadowMask, vec3(0.0));
 
-  // Linear mid-grey pivot (0.18) preserves HDR bloom headroom for AgX tone mapping
-  col = 0.18 * pow(max(col / 0.18, vec3(1e-6)), vec3(uContrast));
+  // Linear mid-grey pivot (0.18) preserves HDR headroom for AgX tone mapping
+  col = 0.18 * pow(max(col / 0.18, vec3(1e-6)), vec3(uContrast * uClarityContrast));
 
   float finalSat = uSaturation * mix(1.0, 0.34, uTimeSlow) * (1.0 + uSurge * 0.12);
   float luma = dot(col, LUMA);
@@ -495,6 +495,8 @@ const CINEMATIC_SHADER = {
     uLetterbox: { value: 0 },
     uUnderwater: { value: 0 },
     uPortalTransit: { value: 0 },
+    uSharpness: { value: 0.42 },
+    uClarityContrast: { value: 1.0 },
   },
   vertexShader: CINEMATIC_VERTEX_SHADER,
   fragmentShader: CINEMATIC_FRAGMENT_SHADER,
@@ -527,6 +529,11 @@ export class CinematicPass {
   private letterboxCurrent = 0;
   private letterboxTarget = 0;
   private portalTransit = 0;
+  private visualMode: VisualContextMode = 'exploration';
+  private sharpnessTarget = 0.42;
+  private sharpnessCurrent = 0.42;
+  private clarityContrastTarget = 1.0;
+  private clarityContrastCurrent = 1.0;
 
   private underwaterCurrent = 0;
   private underwaterTarget = 0;
@@ -617,6 +624,37 @@ export class CinematicPass {
     this.portalTransit = clamp(v, 0, 1);
   }
 
+  /**
+   * Separate visual clarity settings for Exploration, Combat, Fracture Abilities,
+   * Symbiote Transformation, and Cinematic Sequences.
+   */
+  public setVisualMode(mode: VisualContextMode): void {
+    if (this.visualMode === mode) return;
+    this.visualMode = mode;
+    switch (mode) {
+      case 'combat':
+        this.sharpnessTarget = 0.52;
+        this.clarityContrastTarget = 1.04;
+        break;
+      case 'ability':
+        this.sharpnessTarget = 0.36;
+        this.clarityContrastTarget = 1.03;
+        break;
+      case 'symbiote':
+        this.sharpnessTarget = 0.44;
+        this.clarityContrastTarget = 1.06;
+        break;
+      case 'cinematic':
+        this.sharpnessTarget = 0.32;
+        this.clarityContrastTarget = 1.05;
+        break;
+      default: // exploration
+        this.sharpnessTarget = 0.42;
+        this.clarityContrastTarget = 1.0;
+        break;
+    }
+  }
+
   public setEnabled(enabled: boolean): void {
     this.pass.enabled = enabled;
   }
@@ -678,6 +716,16 @@ export class CinematicPass {
         this.underwaterCurrent,
         this.underwaterTarget,
         1 - Math.exp(-4.5 * safeDt)
+      );
+      this.sharpnessCurrent = lerp(
+        this.sharpnessCurrent,
+        this.sharpnessTarget,
+        1 - Math.exp(-6.0 * safeDt)
+      );
+      this.clarityContrastCurrent = lerp(
+        this.clarityContrastCurrent,
+        this.clarityContrastTarget,
+        1 - Math.exp(-6.0 * safeDt)
       );
 
       // Snap tiny residual tails cleanly to 0
@@ -760,5 +808,7 @@ export class CinematicPass {
     u.uLetterbox.value = this.letterboxCurrent;
     u.uUnderwater.value = this.underwaterCurrent;
     u.uPortalTransit.value = this.portalTransit;
+    u.uSharpness.value = this.sharpnessCurrent;
+    u.uClarityContrast.value = this.clarityContrastCurrent;
   }
 }

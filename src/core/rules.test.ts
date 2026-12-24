@@ -1,5 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  CAMPAIGN_SEQUENCE,
+  CHAPTER_PLANS,
+  getChapterIndexForWorld,
+  getMissionBriefing,
+  getNextDimension,
+} from '../story/campaignDirector.js';
 import { DEFAULT_SAVE } from './data';
 import {
   computeInfectionStage,
@@ -180,4 +187,27 @@ test('SymbioteRuntime handles 4 stages, abilities, Cure Serum immunity, crafting
   const mutRes = unlockMutation(mutState, 'chitin_plate');
   assert.equal(mutRes.ok, true);
   assert.equal(mutState.biomass, 20);
+});
+
+test('Continuous 8-dimension campaign sequence, transitions, and mission briefings are complete', () => {
+  assert.equal(CAMPAIGN_SEQUENCE.length, 8);
+  assert.equal(CAMPAIGN_SEQUENCE[0], 'impact');
+  assert.equal(CAMPAIGN_SEQUENCE[7], 'singularity');
+  assert.equal(getNextDimension('impact'), 'whiteout');
+  assert.equal(getNextDimension('warfront'), 'singularity');
+  assert.equal(getNextDimension('singularity'), null);
+  assert.equal(getChapterIndexForWorld('extinction'), 6);
+
+  for (let i = 0; i < CAMPAIGN_SEQUENCE.length; i++) {
+    const dim = CAMPAIGN_SEQUENCE[i];
+    const plan = CHAPTER_PLANS[dim];
+    assert.equal(plan.chapterNumber, i + 1);
+    assert.ok(plan.missionTitle.length > 3);
+    assert.ok(plan.storyContext.length > 12);
+    assert.ok(plan.arrivalComms.length >= 1);
+    assert.equal(plan.relayComms.length, 3);
+    const brief = getMissionBriefing(dim, 'chapter_arrival', 0, 3, i + 1);
+    assert.ok(brief.chapterLabel.includes(`DIMENSION ${i + 1}`));
+    assert.ok(brief.activeTask.length > 5);
+  }
 });

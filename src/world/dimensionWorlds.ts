@@ -79,6 +79,15 @@ export interface WorldPurgeNode {
   purged: boolean;
 }
 
+export interface WorldDestructibleCrate {
+  id: number;
+  pos: THREE.Vector3;
+  mesh: THREE.Group;
+  hp: number;
+  broken: boolean;
+  rewardKind: 'med' | 'energy' | 'scrap';
+}
+
 export interface DimensionWorldContext {
   worldId: PlayableDimensionId;
   atmosphere: WorldAtmosphereConfig;
@@ -95,6 +104,9 @@ export interface DimensionWorldContext {
   loreTerminals: WorldLoreTerminal[];
   salvageCaches: WorldSalvageCache[];
   purgeNodes: WorldPurgeNode[];
+  destructibles: WorldDestructibleCrate[];
+  storyBeaconPos: THREE.Vector3;
+  storyBeaconInspected: boolean;
   extractionPos: THREE.Vector3;
   extractionActive: boolean;
   cureCratePos: THREE.Vector3 | null;
@@ -102,7 +114,8 @@ export interface DimensionWorldContext {
   craterCenter: THREE.Vector3;
   spawnPos: THREE.Vector3;
   getGroundY(x: number, z: number): number;
-  setExtractionActive(active: boolean): void;
+  setStoryBeaconInspected(done: boolean): void;
+  setExtractionActive(active: boolean, accentHex?: number): void;
   setCureCratePos(pos: { x: number; z: number } | null): void;
   spawnMeteor(target: THREE.Vector3, radius?: number): void;
   spawnShockwave(pos: THREE.Vector3, color: number, maxRadius: number, duration?: number): void;
@@ -411,6 +424,7 @@ export function createDimensionWorld(
   const loreTerminals: WorldLoreTerminal[] = [];
   const salvageCaches: WorldSalvageCache[] = [];
   const purgeNodes: WorldPurgeNode[] = [];
+  const destructibles: WorldDestructibleCrate[] = [];
   const volMaterials: THREE.ShaderMaterial[] = [];
   const floatingMonoliths: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
 
@@ -419,6 +433,8 @@ export function createDimensionWorld(
   const arenaHalfSize = 68;
   const craterCenter = new THREE.Vector3(0, getGroundY(0, 0), 0);
   const spawnPos = new THREE.Vector3(0, getGroundY(0, 44), 44);
+  const storyBeaconPos = new THREE.Vector3(0, getGroundY(0, 26), 26);
+  let storyBeaconInspected = false;
   const extractionPos = new THREE.Vector3(0, getGroundY(0, -54), -54);
   let extractionActive = false;
   let cureCratePos: THREE.Vector3 | null = null;
@@ -454,11 +470,13 @@ export function createDimensionWorld(
     new THREE.MeshStandardMaterial({ color: 0x7cb4cc, roughness: 0.12, transparent: true, opacity: 0.34 });
   if (!mats) disposables.push(concreteMat, steelMat, gunmetalMat, facadeMat, hazardMat, glassMat);
 
+  // Restrained, grounded emissive accent (no blinding neon!)
   const trimMat = new THREE.MeshStandardMaterial({
     color: atmosphere.accentHex,
     emissive: atmosphere.accentHex,
-    emissiveIntensity: 1.05,
-    roughness: 0.28,
+    emissiveIntensity: 0.42,
+    roughness: 0.36,
+    metalness: 0.4,
   });
   disposables.push(trimMat);
 
@@ -471,11 +489,11 @@ export function createDimensionWorld(
   centerRim.position.y = centerY + 0.18;
   centerRim.receiveShadow = true;
   const centerCoreMat = new THREE.MeshStandardMaterial({
-    color: worldId === 'whiteout' ? 0x9cd8f5 : atmosphere.accentHex,
+    color: worldId === 'whiteout' ? 0x6ea6c4 : 0x262c34,
     emissive: atmosphere.accentHex,
-    emissiveIntensity: worldId === 'inferno' ? 1.55 : 0.85,
-    roughness: 0.32,
-    metalness: 0.25,
+    emissiveIntensity: worldId === 'inferno' ? 0.95 : 0.28,
+    roughness: 0.52,
+    metalness: 0.32,
   });
   const centerCore = new THREE.Mesh(new THREE.CircleGeometry(9.5, 32), centerCoreMat);
   centerCore.rotation.x = -Math.PI / 2;
@@ -1129,6 +1147,181 @@ export function createDimensionWorld(
     }
   }
 
+  // =========================================================================
+  // 4B. REAL-WORLD ENVIRONMENTAL STORYTELLING PROPS + STORY BEACON + BREAKABLE CRATES
+  // =========================================================================
+  const rustMat = new THREE.MeshStandardMaterial({ color: 0x52392c, roughness: 0.88, metalness: 0.36 });
+  const woodBoxMat =
+    mats?.woodCrate ?? new THREE.MeshStandardMaterial({ color: 0x6a5036, roughness: 0.88, metalness: 0.08 });
+  disposables.push(rustMat);
+  if (!mats) disposables.push(woodBoxMat);
+
+  // Grounded pre-collapse architectural storytelling unique to each dimension
+  if (worldId === 'impact') {
+    // Cracked urban avenue curbs, rusted abandoned vehicles, and bent streetlamp poles
+    const carCoords = [
+      { x: -7.5, z: 34, rot: 0.42 },
+      { x: 8.8, z: 29, rot: -0.68 },
+      { x: -13.5, z: 12, rot: 1.25 },
+      { x: 14.2, z: -26, rot: -1.1 },
+    ];
+    for (const c of carCoords) {
+      const cy = getGroundY(c.x, c.z);
+      const car = new THREE.Group();
+      car.position.set(c.x, cy, c.z);
+      car.rotation.y = c.rot;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.78, 4.2), rustMat);
+      body.position.y = 0.62;
+      body.castShadow = true;
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.68, 2.1), gunmetalMat);
+      cabin.position.set(0, 1.28, -0.2);
+      cabin.castShadow = true;
+      car.add(body, cabin);
+      group.add(car);
+      obstacles.push({ x: c.x, z: c.z, radius: 1.9, height: cy + 1.8 });
+    }
+  } else if (worldId === 'whiteout') {
+    // Snow-buried arctic prefab cabins with sloped roofs & communications dishes
+    for (const [cx, cz, rot] of [
+      [-14, 24, 0.3],
+      [15, 22, -0.45],
+      [-18, -14, 0.9],
+    ] as Array<[number, number, number]>) {
+      const cy = getGroundY(cx, cz);
+      const cab = new THREE.Group();
+      cab.position.set(cx, cy, cz);
+      cab.rotation.y = rot;
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, 4.4), concreteMat);
+      walls.position.y = 1.6;
+      walls.castShadow = true;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 1.8, 4), iceMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 4.05;
+      cab.add(walls, roof);
+      group.add(cab);
+      obstacles.push({ x: cx, z: cz, radius: 3.1, height: cy + 4.8 });
+    }
+  } else if (worldId === 'inferno') {
+    // Ruptured industrial refinery storage silos & scorched gantry walkways
+    for (const [tx, tz] of [
+      [-14, 24],
+      [15, 22],
+      [17, -14],
+    ] as Array<[number, number]>) {
+      const ty = getGroundY(tx, tz);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 5.2, 14), rustMat);
+      tank.position.set(tx, ty + 2.6, tz);
+      tank.castShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 0.55, 14), hazardMat);
+      band.position.set(tx, ty + 3.8, tz);
+      group.add(tank, band);
+      obstacles.push({ x: tx, z: tz, radius: 2.5, height: ty + 5.2 });
+    }
+  } else if (worldId === 'drowning') {
+    // Sunken metro rail cars resting tilted on the flooded concourse
+    for (const [mx, mz, rot] of [
+      [-13, 22, 0.55],
+      [14, 18, -0.75],
+    ] as Array<[number, number, number]>) {
+      const my = getGroundY(mx, mz);
+      const car = new THREE.Group();
+      car.position.set(mx, my, mz);
+      car.rotation.set(0.08, rot, -0.14);
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.4, 7.6), gunmetalMat);
+      hull.position.y = 1.25;
+      hull.castShadow = true;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.72, 5.8), glassMat);
+      win.position.y = 1.6;
+      car.add(hull, win);
+      group.add(car);
+      obstacles.push({ x: mx, z: mz, radius: 2.8, height: my + 2.8 });
+    }
+  } else if (worldId === 'warfront') {
+    // Wrecked armored personnel carriers & tactical field radar trailers
+    for (const [ax, az, rot] of [
+      [-13, 22, 0.45],
+      [14, 20, -0.55],
+    ] as Array<[number, number, number]>) {
+      const ay = getGroundY(ax, az);
+      const apc = new THREE.Group();
+      apc.position.set(ax, ay, az);
+      apc.rotation.y = rot;
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.45, 5.2), steelMat);
+      chassis.position.y = 0.95;
+      chassis.castShadow = true;
+      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.86, 0.65, 8), gunmetalMat);
+      turret.position.set(0, 1.95, 0.3);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.4, 8), steelMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 2.0, 1.65);
+      apc.add(chassis, turret, barrel);
+      group.add(apc);
+      obstacles.push({ x: ax, z: az, radius: 2.5, height: ay + 2.4 });
+    }
+  }
+
+  // Interactive Chapter Story Investigation Beacon (Stage A Arrival Landmark at z = 26)
+  const storyBeaconGroup = new THREE.Group();
+  storyBeaconGroup.position.copy(storyBeaconPos);
+  const sbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.15, 0.45, 10), gunmetalMat);
+  sbBase.position.y = 0.22;
+  const sbPylon = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.85, 0.55), steelMat);
+  sbPylon.position.y = 1.25;
+  sbPylon.castShadow = true;
+  const sbScreenMat = new THREE.MeshStandardMaterial({
+    color: 0xffb84c,
+    emissive: 0xff9a28,
+    emissiveIntensity: 1.1,
+    roughness: 0.22,
+  });
+  const sbScreen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.08), sbScreenMat);
+  sbScreen.position.set(0, 1.65, 0.28);
+  const sbBeamMat = createVolumetricLightMaterial(0xffb84c, 0.16);
+  volMaterials.push(sbBeamMat);
+  const sbBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.75, 16, 12, 1, true), sbBeamMat);
+  sbBeam.position.y = 8.4;
+  storyBeaconGroup.add(sbBase, sbPylon, sbScreen, sbBeam);
+  group.add(storyBeaconGroup);
+  obstacles.push({ x: storyBeaconPos.x, z: storyBeaconPos.z, radius: 0.95, height: storyBeaconPos.y + 2.2 });
+  disposables.push(sbScreenMat);
+
+  // 8 Breakable Supply Crates (smash with Melee/Ranged/Abilities for HP, Energy & Scrap!)
+  const crateCoords: Array<{ x: number; z: number; reward: 'med' | 'energy' | 'scrap' }> = [
+    { x: -6.5, z: 36, reward: 'scrap' },
+    { x: 6.5, z: 35, reward: 'med' },
+    { x: -15, z: 16, reward: 'energy' },
+    { x: 16, z: 14, reward: 'scrap' },
+    { x: -24, z: -14, reward: 'med' },
+    { x: 24, z: -12, reward: 'energy' },
+    { x: -12, z: -32, reward: 'scrap' },
+    { x: 12, z: -30, reward: 'med' },
+  ];
+  const crateGeo = new THREE.BoxGeometry(1.15, 1.05, 1.15);
+  const strapGeo = new THREE.BoxGeometry(1.2, 0.14, 1.2);
+  crateCoords.forEach((cc, idx) => {
+    const gy = getGroundY(cc.x, cc.z);
+    const cg = new THREE.Group();
+    cg.position.set(cc.x, gy, cc.z);
+    cg.rotation.y = idx * 0.45;
+    const body = new THREE.Mesh(crateGeo, woodBoxMat);
+    body.position.y = 0.54;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const band = new THREE.Mesh(strapGeo, cc.reward === 'med' ? bioMat : cc.reward === 'energy' ? gunmetalMat : hazardMat);
+    band.position.y = 0.54;
+    cg.add(body, band);
+    group.add(cg);
+    destructibles.push({
+      id: idx + 1,
+      pos: new THREE.Vector3(cc.x, gy, cc.z),
+      mesh: cg,
+      hp: 22,
+      broken: false,
+      rewardKind: cc.reward,
+    });
+  });
+  disposables.push(crateGeo, strapGeo);
+
   // World-Specific Physics-Interactive Debris seated cleanly onto terrain
   const debrisMat =
     worldId === 'whiteout'
@@ -1266,6 +1459,11 @@ export function createDimensionWorld(
     loreTerminals,
     salvageCaches,
     purgeNodes,
+    destructibles,
+    storyBeaconPos,
+    get storyBeaconInspected() {
+      return storyBeaconInspected;
+    },
     extractionPos,
     get extractionActive() {
       return extractionActive;
@@ -1277,9 +1475,20 @@ export function createDimensionWorld(
     craterCenter,
     spawnPos,
     getGroundY,
-    setExtractionActive(active: boolean) {
+    setStoryBeaconInspected(done: boolean) {
+      storyBeaconInspected = done;
+      sbBeam.visible = !done;
+      sbScreenMat.color.setHex(done ? 0x32d68a : 0xffb84c);
+      sbScreenMat.emissive.setHex(done ? 0x1ea86a : 0xff9a28);
+      sbScreenMat.emissiveIntensity = done ? 0.35 : 1.1;
+    },
+    setExtractionActive(active: boolean, accentHex?: number) {
       extractionActive = active;
       extractionGroup.visible = active;
+      if (accentHex !== undefined) {
+        extDiscMat.color.setHex(accentHex);
+        extVolMat.uniforms.uColor.value.setHex(accentHex);
+      }
     },
     setCureCratePos(pos: { x: number; z: number } | null) {
       if (pos) {

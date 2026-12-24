@@ -39,7 +39,7 @@ export interface MultiverseHubContext {
   spawnPos: THREE.Vector3;
   arenaRadius: number;
   spatialSources: SpatialAmbienceSource[];
-  setCompletedWorlds(completed: PlayableDimensionId[]): void;
+  setCompletedWorlds(completed: PlayableDimensionId[], activeCampaignWorld?: WorldId): void;
   update(dt: number, elapsed: number): void;
   dispose(): void;
 }
@@ -2439,36 +2439,52 @@ export function createMultiverseHub(
     arenaRadius,
     spatialSources,
 
-    setCompletedWorlds(completed: PlayableDimensionId[]) {
+    setCompletedWorlds(completed: PlayableDimensionId[], activeCampaignWorld?: WorldId) {
       const doneSet = new Set<PlayableDimensionId>(completed);
+      const activeGold = new THREE.Color('#ffd24c');
       for (const vis of gatewayStatusVisuals) {
         const isDone = doneSet.has(vis.worldId);
+        const isActiveTarget = activeCampaignWorld === vis.worldId;
         if (isDone) {
           vis.conduitMat.color.copy(emeraldColor);
           vis.conduitMat.emissive.copy(emeraldEmissive);
-          vis.conduitMat.emissiveIntensity = 1.15;
+          vis.conduitMat.emissiveIntensity = 0.82;
 
           vis.beaconMat.color.copy(emeraldColor);
           vis.beaconMat.emissive.copy(emeraldEmissive);
-          vis.beaconMat.emissiveIntensity = 1.25;
+          vis.beaconMat.emissiveIntensity = 0.9;
 
           vis.orreryNodeMat.color.copy(emeraldColor);
           vis.orreryNodeMat.emissive.copy(emeraldEmissive);
-          vis.orreryNodeMat.emissiveIntensity = 1.4;
+          vis.orreryNodeMat.emissiveIntensity = 1.05;
 
           vis.vortexMat.uniforms.uCompleted.value = 1.0;
+        } else if (isActiveTarget) {
+          vis.conduitMat.color.copy(activeGold);
+          vis.conduitMat.emissive.copy(activeGold);
+          vis.conduitMat.emissiveIntensity = 1.1;
+
+          vis.beaconMat.color.copy(activeGold);
+          vis.beaconMat.emissive.copy(activeGold);
+          vis.beaconMat.emissiveIntensity = 1.2;
+
+          vis.orreryNodeMat.color.copy(activeGold);
+          vis.orreryNodeMat.emissive.copy(activeGold);
+          vis.orreryNodeMat.emissiveIntensity = 1.3;
+
+          vis.vortexMat.uniforms.uCompleted.value = 0.0;
         } else {
           vis.conduitMat.color.copy(vis.baseColor);
           vis.conduitMat.emissive.copy(vis.baseColor);
-          vis.conduitMat.emissiveIntensity = 0.92;
+          vis.conduitMat.emissiveIntensity = 0.45;
 
           vis.beaconMat.color.copy(standbyColor);
           vis.beaconMat.emissive.copy(vis.baseColor);
-          vis.beaconMat.emissiveIntensity = 0.4;
+          vis.beaconMat.emissiveIntensity = 0.28;
 
           vis.orreryNodeMat.color.copy(standbyColor);
           vis.orreryNodeMat.emissive.copy(vis.baseColor);
-          vis.orreryNodeMat.emissiveIntensity = 0.35;
+          vis.orreryNodeMat.emissiveIntensity = 0.25;
 
           vis.vortexMat.uniforms.uCompleted.value = 0.0;
         }

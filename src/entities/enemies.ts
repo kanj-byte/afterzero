@@ -86,6 +86,9 @@ export interface EnemyUnit {
   attackWindup: number;
   specialCooldown: number;
   blinkCooldown: number;
+  evadeCooldown: number;
+  recoveryTimer: number;
+  guarding: boolean;
   liftedTimer: number;
   hitFlashTimer: number;
   phase2Triggered: boolean;
@@ -100,6 +103,7 @@ export interface EnemyUnit {
   legR: THREE.Object3D | null;
   walkPhase: number;
   telegraphRing: THREE.Mesh | null;
+  staggerRing: THREE.Mesh | null;
 }
 
 const VARIANT_TINTS: Record<EnemyVariant, number> = {
@@ -156,6 +160,7 @@ export class EnemyManager {
     for (const e of this.enemies) {
       this.group.remove(e.group);
       if (e.telegraphRing) this.group.remove(e.telegraphRing);
+      if (e.staggerRing) this.group.remove(e.staggerRing);
     }
     this.enemies = [];
     for (const p of this.pools) {
@@ -455,6 +460,9 @@ export class EnemyManager {
       attackWindup: 0,
       specialCooldown: 5.5 + Math.random() * 2.0,
       blinkCooldown: 3.2 + Math.random() * 2.0,
+      evadeCooldown: 2.8,
+      recoveryTimer: 0,
+      guarding: false,
       liftedTimer: 0,
       hitFlashTimer: 0,
       phase2Triggered: false,
@@ -469,6 +477,20 @@ export class EnemyManager {
       legR: model.getObjectByName('LegR') ?? null,
       walkPhase: Math.random() * Math.PI * 2,
       telegraphRing,
+      staggerRing: (() => {
+        const sMat = new THREE.MeshBasicMaterial({
+          color: 0xffd24c,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const sr = new THREE.Mesh(this.telegraphGeo, sMat);
+        sr.rotation.x = -Math.PI / 2;
+        sr.visible = false;
+        this.group.add(sr);
+        return sr;
+      })(),
     };
 
     this.enemies.push(unit);
@@ -529,16 +551,29 @@ export class EnemyManager {
     amount: number,
     knockbackDir?: THREE.Vector3,
     knockbackForce = 0,
-    poiseDamage = 14
-  ): { killed: boolean; staggered: boolean; actualDamage: number } {
-    if (unit.dead) return { killed: false, staggered: false, actualDamage: 0 };
+    poiseDamage = 14,
+    isHeavy = false
+  ): { killed: boolean; staggered: boolean; guardBroken: boolean; actualDamage: number } {
+    if (unit.dead) return { killed: false, staggered: false, guardBroken: false, actualDamage: 0 };
 
-    let mult = unit.staggerTimer > 0 ? 1.6 : 1.0;
+    let mult = unit.staggerTimer > 0 ? 1.65 : unit.recoveryTimer > 0 ? 1.25 : 1.0;
+    let guardBroken = false;
 
-    // Warfront armored War Mech frontal shield mitigation unless staggered/lifted
+    if (unit.guarding && unit.staggerTimer <= 0) {
+      if (isHeavy || poiseDamage >= 36) {
+        unit.guarding = false;
+        unit.poise = 0;
+        guardBroken = true;
+        mult *= 1.45;
+      } else {
+        mult *= 0.48;
+      }
+    }
+
     if (
       unit.variant === 'war_mech' &&
       unit.kind === 'brute' &&
+      !isHeavy &&
       unit.staggerTimer <= 0 &&
       unit.liftedTimer <= 0 &&
       knockbackDir
@@ -551,14 +586,15 @@ export class EnemyManager {
 
     const actualDamage = Math.max(1, Math.round(amount * mult));
     unit.hp = Math.max(0, unit.hp - actualDamage);
-    unit.hitFlashTimer = 0.14;
+    unit.hitFlashTimer = 0.16;
 
     let staggered = false;
     if (unit.staggerTimer <= 0) {
       unit.poise -= poiseDamage;
       if (unit.poise <= 0) {
-        unit.staggerTimer = unit.kind === 'behemoth' || unit.kind === 'chorus' ? 2.6 : 2.1;
+        unit.staggerTimer = unit.kind === 'behemoth' || unit.kind === 'chorus' ? 2.8 : 2.6;
         unit.poise = unit.maxPoise;
+        unit.guarding = false;
         unit.attackWindup = 0;
         if (unit.telegraphRing) unit.telegraphRing.visible = false;
         staggered = true;
@@ -586,9 +622,27 @@ export class EnemyManager {
       unit.dead = true;
       unit.koTimer = 0.36;
       if (unit.telegraphRing) unit.telegraphRing.visible = false;
-      return { killed: true, staggered, actualDamage };
+      if (unit.staggerRing) unit.staggerRing.visible = false;
+      return { killed: true, staggered, guardBroken, actualDamage };
     }
-    return { killed: false, staggered, actualDamage };
+    return { killed: false, staggered, guardBroken, actualDamage };
+  }
+
+  /** Finds nearest staggered enemy eligible for a cinematic Execution Finisher. */
+  public getExecutableEnemy(playerPos: THREE.Vector3, maxDist = 4.2): EnemyUnit | null {
+    let best: EnemyUnit | null = null;
+    let bestDist = maxDist;
+    for (const e of this.enemies) {
+      if (e.dead || e.kind === 'infected_survivor' || e.staggerTimer <= 0) continue;
+      const isBoss = e.kind === 'behemoth' || e.kind === 'chorus';
+      if (isBoss && e.hp > e.maxHp * 0.2) continue;
+      const d = Math.hypot(e.pos.x - playerPos.x, e.pos.z - playerPos.z);
+      if (d < bestDist + e.radius * 0.4) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
   }
 
   public getBoss(): EnemyUnit | null {
@@ -720,7 +774,7 @@ export class EnemyManager {
       }
     }
 
-    let attackTokens = 4;
+    let attackTokens = 2;
 
     // Update Enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -737,6 +791,7 @@ export class EnemyManager {
         if (e.koTimer <= 0) {
           this.group.remove(e.group);
           if (e.telegraphRing) this.group.remove(e.telegraphRing);
+          if (e.staggerRing) this.group.remove(e.staggerRing);
           this.enemies.splice(i, 1);
         }
         continue;
@@ -751,26 +806,39 @@ export class EnemyManager {
         timeScale = 0.25;
       }
       const edt = dt * timeScale;
+      const groundY = getGroundY ? getGroundY(e.pos.x, e.pos.z) : 0;
 
       if (e.hitFlashTimer > 0) {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
-        const s = 1 + (e.hitFlashTimer / 0.14) * 0.08;
-        e.group.scale.set(s, s, s);
+        const fl = e.hitFlashTimer / 0.16;
+        e.group.scale.set(1 + fl * 0.06, 1 - fl * 0.04, 1 + fl * 0.06);
+        e.model.rotation.x = -fl * 0.26;
       } else {
         e.group.scale.set(1, 1, 1);
       }
 
-      // Stagger state (vulnerable, kneeling/reeling!)
+      // Stagger state (posture broken — visibly kneeling with golden execution ring!)
       if (e.staggerTimer > 0) {
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
-        e.model.rotation.x = -0.28 + Math.sin(e.staggerTimer * 18) * 0.06;
+        e.model.rotation.x = -0.34 + Math.sin(e.staggerTimer * 14) * 0.05;
+        if (e.staggerRing) {
+          e.staggerRing.visible = true;
+          e.staggerRing.position.set(e.pos.x, groundY + 0.1, e.pos.z);
+          const sRad = e.radius * (1.35 + Math.sin(e.staggerTimer * 10) * 0.12);
+          e.staggerRing.scale.set(sRad, sRad, 1);
+        }
         e.group.position.copy(e.pos);
         continue;
       } else {
-        e.model.rotation.x = 0;
+        if (e.staggerRing) e.staggerRing.visible = false;
+        if (e.hitFlashTimer <= 0) e.model.rotation.x = 0;
       }
 
-      const groundY = getGroundY ? getGroundY(e.pos.x, e.pos.z) : 0;
+      if (e.recoveryTimer > 0) {
+        e.recoveryTimer = Math.max(0, e.recoveryTimer - edt);
+        e.model.rotation.x = 0.22 * (e.recoveryTimer / 0.9);
+      }
+      e.evadeCooldown = Math.max(0, e.evadeCooldown - edt);
 
       if (e.liftedTimer > 0) {
         e.liftedTimer -= dt;
@@ -991,27 +1059,55 @@ export class EnemyManager {
               if (dist < 5.0 && playerPos.y < 1.4) {
                 callbacks.onPlayerHit(e.damage, e.infectionGain, true);
               }
-              e.attackCooldown = 2.2;
+              e.recoveryTimer = 0.85;
+              e.attackCooldown = 2.4;
             }
           }
-        } else {
+        } else if (e.recoveryTimer <= 0) {
           if (e.telegraphRing) e.telegraphRing.visible = false;
+          e.guarding = e.kind === 'brute' && dist > 3.6 && dist < 12 && e.attackCooldown > 0.6;
+          if (e.guarding) {
+            if (e.armL) e.armL.rotation.x = -1.35;
+            if (e.armR) e.armR.rotation.x = -1.35;
+          }
+
+          if (
+            e.kind === 'stalker' &&
+            e.hitFlashTimer > 0.08 &&
+            e.evadeCooldown <= 0 &&
+            dist < 6.5
+          ) {
+            e.evadeCooldown = 3.8;
+            e.strafeSign *= -1;
+            e.vel.addScaledVector(perp, 11.5);
+          }
+
           if (dist > attackRange * 0.85) {
-            const flankWeight = (e.kind === 'stalker' || e.kind === 'infected_survivor') && dist < 12 ? 0.35 : 0;
-            e.pos.x += (dir.x + perp.x * flankWeight) * e.speed * edt;
-            e.pos.z += (dir.z + perp.z * flankWeight) * e.speed * edt;
+            const flankWeight =
+              (e.kind === 'stalker' || e.kind === 'infected_survivor') && dist < 12
+                ? attackTokens <= 0
+                  ? 0.95
+                  : 0.42
+                : 0;
+            const forwardWeight = attackTokens <= 0 && dist < 6.5 && !isBoss ? 0.15 : 1.0;
+            const moveMult = e.guarding ? 0.65 : 1.0;
+            e.pos.x += (dir.x * forwardWeight + perp.x * flankWeight) * e.speed * moveMult * edt;
+            e.pos.z += (dir.z * forwardWeight + perp.z * flankWeight) * e.speed * moveMult * edt;
             e.walkPhase += edt * (e.kind === 'stalker' ? 12 : 6.5);
             const sw = Math.sin(e.walkPhase) * 0.55;
             if (e.kind !== 'chorus') {
               if (e.legL) e.legL.rotation.x = sw;
               if (e.legR) e.legR.rotation.x = -sw;
-              if (e.armL) e.armL.rotation.x = -sw * 0.7;
-              if (e.armR) e.armR.rotation.x = sw * 0.7;
+              if (!e.guarding) {
+                if (e.armL) e.armL.rotation.x = -sw * 0.7;
+                if (e.armR) e.armR.rotation.x = sw * 0.7;
+              }
             }
           }
 
-          if (dist <= attackRange && e.attackCooldown <= 0 && attackTokens > 0) {
-            attackTokens--;
+          if (dist <= attackRange && e.attackCooldown <= 0 && (attackTokens > 0 || isBoss)) {
+            if (!isBoss) attackTokens--;
+            e.guarding = false;
             if (e.kind === 'stalker' || e.kind === 'infected_survivor') {
               callbacks.onPlayerHit(
                 e.damage,
@@ -1023,10 +1119,10 @@ export class EnemyManager {
               if (e.variant === 'magma_hound') {
                 this.spawnCorruptionPool(e.pos.clone(), 2.2, 4.0, 0xff4818);
               }
-              e.attackCooldown = 1.2;
+              e.attackCooldown = 1.35;
               if (e.armR) e.armR.rotation.x = -1.6;
             } else {
-              e.attackWindup = isBoss ? 0.9 : 0.68;
+              e.attackWindup = isBoss ? 0.92 : 0.72;
               callbacks.onEnemyRoar(isBoss);
             }
           }

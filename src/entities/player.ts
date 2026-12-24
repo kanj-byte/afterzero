@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { cloneModel, type LoadedAssets } from '../core/assets.js';
+import type { LoadedAssets } from '../core/assets.js';
 import { SUIT_COLORS } from '../core/data.js';
 import { computeInfectionStage } from '../core/rules.js';
+import { buildHumanRig, type HumanRigHandles } from './humanRig.js';
 import type {
   ArchitectBlock,
   EvolutionPath,
@@ -102,11 +103,21 @@ export class PlayerController {
   private lastFacingYaw = Math.PI;
   public headBobPhase = 0;
 
-  // Combat state
+  // Combat & Action Animation State
   public attackTimer = 0;
   public attackCooldown = 0;
   public comboStep = 0;
+  public heavyAttackTimer = 0;
+  public counterWindowTimer = 0;
+  public finisherTimer = 0;
+  public hitFlinchTimer = 0;
+  public interactAnimTimer = 0;
+  public combatStanceTimer = 0;
+  public abilityChannelTimer = 0;
+  public deathAnimTimer = 0;
+  public recoveryTimer = 0;
   private walkCycle = 0;
+  private lastStepSign = 1;
   private currentSuitColor: SuitColorId = 'vanguard_cyan';
   private lastConvertedVisual = false;
 
@@ -114,7 +125,8 @@ export class PlayerController {
   public history: HistorySample[] = [];
   private historyAccum = 0;
 
-  // Full anatomical articulated pivots from player.glb
+  // Sculpted realistic human protagonist rig handles
+  private rig: HumanRigHandles;
   private pelvis: THREE.Object3D | null;
   private torso: THREE.Object3D | null;
   private head: THREE.Object3D | null;
@@ -127,8 +139,8 @@ export class PlayerController {
   private legLShin: THREE.Object3D | null;
   private legRShin: THREE.Object3D | null;
   private energyBlade: THREE.Object3D | null;
-  private baseTorsoY = 1.05;
-  private basePelvisY = 0;
+  private baseTorsoY = 0.2;
+  private basePelvisY = 0.96;
 
   private shadowMesh: THREE.Mesh;
   private shieldMesh: THREE.Mesh;
@@ -143,110 +155,106 @@ export class PlayerController {
 
   constructor(assets: LoadedAssets) {
     this.group = new THREE.Group();
-    this.model = cloneModel(assets.models.player);
+    // Build Kael Vance — realistic anatomical human protagonist with PBR clothing, skin, hair & gear
+    this.rig = buildHumanRig({
+      jacketColor: 0x2c3640,
+      armorColor: 0x39434d,
+      pantsColor: 0x25282d,
+      skinColor: 0xc99a7a,
+      hairColor: 0x1b1714,
+      leatherColor: 0x2a2019,
+      scarfColor: 0x423c36,
+      accentColor: 0x2de2ff,
+      hairStyle: 'short_swept',
+      tacticalGear: true,
+    });
+    this.model = this.rig.root;
     this.group.add(this.model);
 
-    // Clone & upgrade materials to grounded, weathered PBR armor (metallic sheen, realistic roughness)
-    this.model.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        obj.material = obj.material.clone();
-        const em = obj.material.emissive;
-        const hasGlow = (em.r + em.g + em.b) * obj.material.emissiveIntensity > 0.15;
-        if (hasGlow) {
-          obj.material.emissiveIntensity = Math.min(obj.material.emissiveIntensity, 1.35);
-          obj.material.roughness = 0.16;
-          obj.material.metalness = 0.3;
-        } else {
-          obj.material.roughness = 0.42;
-          obj.material.metalness = 0.58;
-        }
-      }
-    });
-
     // Grounded contact shadow decal
-    const shadowGeo = new THREE.PlaneGeometry(1.5, 1.5);
+    const shadowGeo = new THREE.PlaneGeometry(1.35, 1.35);
     shadowGeo.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.Mesh(shadowGeo, assets.contactShadowMat);
     this.shadowMesh.position.y = 0.03;
     this.group.add(this.shadowMesh);
 
-    this.pelvis = this.model.getObjectByName('Pelvis') ?? null;
-    this.torso = this.model.getObjectByName('Torso') ?? null;
-    this.head = this.model.getObjectByName('Head') ?? null;
-    this.armL = this.model.getObjectByName('ArmL') ?? null;
-    this.armR = this.model.getObjectByName('ArmR') ?? null;
-    this.armLForearm = this.model.getObjectByName('ArmL_Forearm') ?? null;
-    this.armRForearm = this.model.getObjectByName('ArmR_Forearm') ?? null;
-    this.legL = this.model.getObjectByName('LegL') ?? null;
-    this.legR = this.model.getObjectByName('LegR') ?? null;
-    this.legLShin = this.model.getObjectByName('LegL_Shin') ?? null;
-    this.legRShin = this.model.getObjectByName('LegR_Shin') ?? null;
-    this.energyBlade = this.model.getObjectByName('EnergyBlade') ?? null;
-    if (this.torso) this.baseTorsoY = this.torso.position.y;
-    if (this.pelvis) this.basePelvisY = this.pelvis.position.y;
+    this.pelvis = this.rig.pelvis;
+    this.torso = this.rig.chest;
+    this.head = this.rig.head;
+    this.armL = this.rig.armL;
+    this.armR = this.rig.armR;
+    this.armLForearm = this.rig.forearmL;
+    this.armRForearm = this.rig.forearmR;
+    this.legL = this.rig.legL;
+    this.legR = this.rig.legR;
+    this.legLShin = this.rig.shinL;
+    this.legRShin = this.rig.shinR;
+    this.energyBlade = this.rig.combatBlade;
+    this.baseTorsoY = this.rig.chest.position.y;
+    this.basePelvisY = this.rig.pelvis.position.y;
 
-    // Detailed Forearm Rift Carbine (realistic tactical proportions, matte receiver + subtle rail)
+    // Grounded Matte Tactical Carbine (realistic brushed steel & polymer — no blinding neon rail!)
     this.carbineMesh = new THREE.Group();
     const barrelMat = new THREE.MeshStandardMaterial({
-      color: 0x1b222c,
-      metalness: 0.78,
-      roughness: 0.34,
+      color: 0x1d2228,
+      metalness: 0.72,
+      roughness: 0.38,
     });
     const gripMat = new THREE.MeshStandardMaterial({
-      color: 0x2a2f36,
-      metalness: 0.25,
-      roughness: 0.78,
+      color: 0x2c2f33,
+      metalness: 0.16,
+      roughness: 0.82,
     });
-    const railMat = new THREE.MeshStandardMaterial({
-      color: 0x2de2ff,
-      emissive: 0x2de2ff,
-      emissiveIntensity: 1.2,
+    const opticMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3d4a,
+      emissive: 0x1f8fa8,
+      emissiveIntensity: 0.35,
+      roughness: 0.2,
     });
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.16, 0.62), barrelMat);
-    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.38), gripMat);
-    shroud.position.set(0, -0.02, 0.34);
-    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.16, 8), barrelMat);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.56), barrelMat);
+    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.078, 0.32), gripMat);
+    shroud.position.set(0, -0.015, 0.28);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.18, 8), barrelMat);
     muzzle.rotation.x = Math.PI / 2;
-    muzzle.position.set(0, 0.02, 0.56);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, 0.54), railMat);
-    rail.position.y = 0.09;
-    this.carbineMesh.add(receiver, shroud, muzzle, rail);
-    if (this.armR) {
-      this.carbineMesh.position.set(0.05, -0.34, 0.32);
-      this.armR.add(this.carbineMesh);
-    } else {
-      this.carbineMesh.position.set(0.38, 1.15, 0.42);
-      this.model.add(this.carbineMesh);
-    }
+    muzzle.position.set(0, 0.015, 0.48);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.095, 0.2), gripMat);
+    stock.position.set(0, -0.01, -0.32);
+    const optic = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.038, 0.12), opticMat);
+    optic.position.set(0, 0.075, -0.02);
+    this.carbineMesh.add(receiver, shroud, muzzle, stock, optic);
+    // Holstered diagonally across back during exploration; snaps to right hand when aiming/firing!
+    this.carbineMesh.position.set(0.04, 0.02, -0.07);
+    this.carbineMesh.rotation.set(0.35, 0.0, 0.65);
+    this.rig.backMount.add(this.carbineMesh);
 
-    // Energy Shield sphere VFX
+    // Energy Shield sphere VFX (only visible when Energy Shield ability is active)
     const shieldMat = new THREE.MeshStandardMaterial({
       color: 0x32f59b,
       emissive: 0x2de2ff,
-      emissiveIntensity: 1.0,
+      emissiveIntensity: 0.65,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.18,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    this.shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45, 1), shieldMat);
+    this.shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.38, 1), shieldMat);
     this.shieldMesh.position.y = 1.05;
     this.shieldMesh.visible = false;
     this.group.add(this.shieldMesh);
 
-    // Block / Perfect Parry Kinetic Front Barrier
+    // Block / Perfect Parry Kinetic Front Barrier (clean, transparent, never obscures enemy!)
     const guardMat = new THREE.MeshStandardMaterial({
-      color: 0x52f7ff,
-      emissive: 0x2de2ff,
-      emissiveIntensity: 1.4,
+      color: 0x52c8e8,
+      emissive: 0x2da8d8,
+      emissiveIntensity: 0.75,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.32,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.guardMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.08, 6), guardMat);
+    this.guardMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.05, 6), guardMat);
     this.guardMesh.rotation.x = Math.PI / 2;
-    this.guardMesh.position.set(0, 1.15, 0.95);
+    this.guardMesh.position.set(0, 1.18, 0.85);
     this.guardMesh.visible = false;
     this.model.add(this.guardMesh);
 
@@ -345,35 +353,36 @@ export class PlayerController {
     this.symAuraMesh.visible = false;
     this.group.add(this.symAuraMesh);
 
+    // Grounded crisp blade arc (subtle translucent steel-energy trail, never blinding!)
     const slashMat = new THREE.MeshBasicMaterial({
-      color: 0x2de2ff,
+      color: 0x9cd8f0,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.44,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.slashMesh = new THREE.Mesh(
-      new THREE.RingGeometry(1.1, 2.65, 22, 1, -Math.PI * 0.52, Math.PI * 1.04),
+      new THREE.RingGeometry(1.0, 2.35, 22, 1, -Math.PI * 0.48, Math.PI * 0.96),
       slashMat
     );
     this.slashMesh.rotation.x = -Math.PI / 2;
-    this.slashMesh.position.set(0, 1.12, 0);
+    this.slashMesh.position.set(0, 1.15, 0);
     this.slashMesh.visible = false;
     this.group.add(this.slashMesh);
 
     const clawSlashMat = new THREE.MeshBasicMaterial({
-      color: 0xff1e56,
+      color: 0xc81a44,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.56,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.clawSlashMesh = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 3.1, 18, 1, -Math.PI * 0.6, Math.PI * 1.2),
+      new THREE.RingGeometry(0.95, 2.75, 18, 1, -Math.PI * 0.55, Math.PI * 1.1),
       clawSlashMat
     );
     this.clawSlashMesh.rotation.x = -Math.PI / 2.4;
-    this.clawSlashMesh.position.set(0, 1.22, 0);
+    this.clawSlashMesh.position.set(0, 1.2, 0);
     this.clawSlashMesh.visible = false;
     this.group.add(this.clawSlashMesh);
   }
@@ -382,33 +391,20 @@ export class PlayerController {
     this.currentSuitColor = suitId;
     const isConverted = this.getInfectionStage() === 4;
     const pal = isConverted
-      ? { primary: 0x16040a, emissive: 0xe61c52 }
+      ? { primary: 0x1a080f, emissive: 0xc81848 }
       : (SUIT_COLORS[suitId] ?? SUIT_COLORS.vanguard_cyan);
 
-    this.model.traverse((obj) => {
-      if (
-        obj === this.guardMesh ||
-        this.carbineMesh.children.includes(obj) ||
-        this.symStage2Spikes.children.includes(obj) ||
-        this.symStage4CreatureRig.children.includes(obj)
-      ) {
-        return;
-      }
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        const em = obj.material.emissive;
-        const hasGlow = (em.r + em.g + em.b) * obj.material.emissiveIntensity > 0.15;
-        if (hasGlow) {
-          obj.material.emissive.setHex(pal.emissive);
-          obj.material.color.setHex(pal.emissive);
-          obj.material.emissiveIntensity = 1.25;
-        } else {
-          obj.material.color.setHex(pal.primary);
-          obj.material.emissive.setHex(isConverted ? 0x26030d : 0x000000);
-          obj.material.roughness = isConverted ? 0.28 : 0.42;
-          obj.material.metalness = isConverted ? 0.42 : 0.58;
-        }
-      }
-    });
+    // Apply grounded realistic dye/material response ONLY to jacket, armor & gauntlet channel (never skin/hair!)
+    this.rig.jacketMat.color.setHex(pal.primary);
+    this.rig.jacketMat.emissive.setHex(isConverted ? 0x18040a : 0x000000);
+    this.rig.jacketMat.roughness = isConverted ? 0.48 : 0.84;
+
+    const armorCol = new THREE.Color(pal.primary).multiplyScalar(1.22);
+    this.rig.armorMat.color.copy(armorCol);
+    this.rig.armorMat.roughness = isConverted ? 0.34 : 0.46;
+
+    this.rig.gauntletEmitterMat.emissive.setHex(pal.emissive);
+    this.rig.skinMat.color.setHex(isConverted ? 0x8b7e86 : 0xc99a7a);
   }
 
   public setMutations(mutations: SymbioteMutationId[]): void {
@@ -444,6 +440,15 @@ export class PlayerController {
     this.dodgeCooldown = 0;
     this.blocking = false;
     this.parryWindowTimer = 0;
+    this.counterWindowTimer = 0;
+    this.heavyAttackTimer = 0;
+    this.finisherTimer = 0;
+    this.hitFlinchTimer = 0;
+    this.interactAnimTimer = 0;
+    this.combatStanceTimer = 0;
+    this.abilityChannelTimer = 0;
+    this.deathAnimTimer = 0;
+    this.recoveryTimer = 0;
     this.weaponHeat = 0;
     this.weaponOverheated = false;
     this.rangedCooldown = 0;
@@ -554,6 +559,8 @@ export class PlayerController {
     if (this.blocking && this.parryWindowTimer > 0) {
       this.parryWindowTimer = 0;
       this.parryFlashTimer = 0.28;
+      this.counterWindowTimer = 1.4;
+      this.combatStanceTimer = 4.5;
       this.invulnTimer = 0.45;
       this.energy = Math.min(100, this.energy + 22);
       this.stamina = Math.min(100, this.stamina + 15);
@@ -587,7 +594,26 @@ export class PlayerController {
 
     this.hp = Math.max(0, this.hp - remaining);
     this.invulnTimer = 0.32;
+    this.hitFlinchTimer = 0.22;
+    this.combatStanceTimer = 5.0;
+    if (this.hp <= 0) {
+      this.deathAnimTimer = 0.85;
+    }
     return 'hit';
+  }
+
+  public triggerInteractAnimation(): void {
+    this.interactAnimTimer = 0.42;
+  }
+
+  public triggerAbilityChannel(duration = 0.85): void {
+    this.abilityChannelTimer = Math.max(this.abilityChannelTimer, duration);
+    this.combatStanceTimer = 4.0;
+  }
+
+  public triggerRecovery(): void {
+    this.recoveryTimer = 0.55;
+    this.deathAnimTimer = 0;
   }
 
   public applySymbioteImpulse(dirAngle: number, speed = 13): void {
@@ -597,13 +623,21 @@ export class PlayerController {
   }
 
   public triggerPrimaryAttack(): boolean {
-    if (this.downed || this.attackCooldown > 0) return false;
+    if (this.downed || this.attackCooldown > 0 || this.finisherTimer > 0) return false;
     this.blocking = false;
-    this.comboStep = (this.comboStep + 1) % 3;
+    this.combatStanceTimer = 4.5;
     const isStage4 = this.getInfectionStage() === 4;
-    this.attackTimer = isStage4 ? 0.26 : 0.24;
+    const isCounter = this.counterWindowTimer > 0;
+    this.comboStep = isCounter ? 2 : (this.comboStep + 1) % 3;
+    this.attackTimer = isCounter ? 0.28 : isStage4 ? 0.26 : 0.24;
     this.attackCooldown =
-      this.surgeTimer > 0 || this.frenzyTimer > 0 ? 0.2 : isStage4 ? 0.26 : 0.3;
+      isCounter ? 0.22 : this.surgeTimer > 0 || this.frenzyTimer > 0 ? 0.2 : isStage4 ? 0.25 : 0.28;
+
+    const fwd = this.getForwardDirection();
+    this.facingYaw = Math.atan2(fwd.x, fwd.z);
+    const lunge = isCounter ? 10.5 : isStage4 ? 7.8 : 4.8;
+    this.vel.x += fwd.x * lunge;
+    this.vel.z += fwd.z * lunge;
 
     if (isStage4) {
       this.clawSlashMesh.visible = true;
@@ -613,9 +647,65 @@ export class PlayerController {
       this.clawSlashMesh.visible = false;
       const stage = this.getInfectionStage();
       (this.slashMesh.material as THREE.MeshBasicMaterial).color.setHex(
-        stage >= 3 ? 0xff2e5b : this.surgeTimer > 0 ? 0xff8a2b : this.comboStep === 2 ? 0xffd24c : 0x2de2ff
+        isCounter
+          ? 0xffd24c
+          : stage >= 3
+            ? 0xd6365c
+            : this.surgeTimer > 0
+              ? 0xff9a44
+              : this.comboStep === 2
+                ? 0xd6eefc
+                : 0x8ccbe6
       );
     }
+    return true;
+  }
+
+  public triggerHeavyAttack(): boolean {
+    if (this.downed || this.attackCooldown > 0 || this.finisherTimer > 0 || this.stamina < 18) return false;
+    this.blocking = false;
+    this.stamina = Math.max(0, this.stamina - 18);
+    this.combatStanceTimer = 5.0;
+    this.heavyAttackTimer = 0.42;
+    this.attackTimer = 0.38;
+    this.attackCooldown = 0.52;
+    this.comboStep = 2;
+    const fwd = this.getForwardDirection();
+    this.facingYaw = Math.atan2(fwd.x, fwd.z);
+    this.vel.x += fwd.x * 8.2;
+    this.vel.z += fwd.z * 8.2;
+    const isConverted = this.getInfectionStage() === 4;
+    if (isConverted) {
+      this.clawSlashMesh.visible = true;
+      this.slashMesh.visible = false;
+    } else {
+      this.slashMesh.visible = true;
+      this.clawSlashMesh.visible = false;
+      (this.slashMesh.material as THREE.MeshBasicMaterial).color.setHex(0xffb44c);
+    }
+    return true;
+  }
+
+  public triggerFinisher(targetPos: THREE.Vector3): boolean {
+    if (this.downed || this.finisherTimer > 0) return false;
+    this.blocking = false;
+    this.finisherTimer = 0.46;
+    this.attackTimer = 0.42;
+    this.attackCooldown = 0.52;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.65);
+    this.combatStanceTimer = 5.5;
+    const toTarget = new THREE.Vector3(targetPos.x - this.pos.x, 0, targetPos.z - this.pos.z);
+    const d = toTarget.length();
+    if (d > 0.05) {
+      toTarget.divideScalar(d);
+      this.facingYaw = Math.atan2(toTarget.x, toTarget.z);
+      const stepDist = Math.max(0, d - 1.55);
+      this.pos.x += toTarget.x * stepDist;
+      this.pos.z += toTarget.z * stepDist;
+    }
+    this.vel.set(0, 0, 0);
+    this.slashMesh.visible = true;
+    (this.slashMesh.material as THREE.MeshBasicMaterial).color.setHex(0xffd24c);
     return true;
   }
 
@@ -647,8 +737,37 @@ export class PlayerController {
     if (this.rangedCooldown > 0) this.rangedCooldown = Math.max(0, this.rangedCooldown - dt);
     if (this.rangedRecoilTimer > 0) this.rangedRecoilTimer = Math.max(0, this.rangedRecoilTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    if (this.heavyAttackTimer > 0) this.heavyAttackTimer = Math.max(0, this.heavyAttackTimer - dt);
+    if (this.counterWindowTimer > 0) this.counterWindowTimer = Math.max(0, this.counterWindowTimer - dt);
+    if (this.finisherTimer > 0) this.finisherTimer = Math.max(0, this.finisherTimer - dt);
+    if (this.hitFlinchTimer > 0) this.hitFlinchTimer = Math.max(0, this.hitFlinchTimer - dt);
+    if (this.interactAnimTimer > 0) this.interactAnimTimer = Math.max(0, this.interactAnimTimer - dt);
+    if (this.combatStanceTimer > 0) this.combatStanceTimer = Math.max(0, this.combatStanceTimer - dt);
+    if (this.abilityChannelTimer > 0) this.abilityChannelTimer = Math.max(0, this.abilityChannelTimer - dt);
+    if (this.recoveryTimer > 0) this.recoveryTimer = Math.max(0, this.recoveryTimer - dt);
+    if (this.deathAnimTimer > 0) this.deathAnimTimer = Math.max(0, this.deathAnimTimer - dt);
     if (this.landingCompression > 0) {
       this.landingCompression = Math.max(0, this.landingCompression - dt * 4.2);
+    }
+
+    // Gauntlet Fracture emitter stays subtle matte dark steel until an ability or surge is active!
+    const wantGlow = this.surgeTimer > 0 ? 1.35 : this.abilityChannelTimer > 0 ? 1.15 : 0.06;
+    this.rig.gauntletEmitterMat.emissiveIntensity = THREE.MathUtils.lerp(
+      this.rig.gauntletEmitterMat.emissiveIntensity,
+      wantGlow,
+      1 - Math.exp(-8 * dt)
+    );
+
+    // Move rifle between holstered back sling and right firing hand smoothly
+    const holdingRifle = this.rangedRecoilTimer > 0 || this.rangedCooldown > 0.02;
+    if (holdingRifle && this.carbineMesh.parent !== this.rig.handR) {
+      this.rig.handR.add(this.carbineMesh);
+      this.carbineMesh.position.set(0.02, -0.05, 0.2);
+      this.carbineMesh.rotation.set(Math.PI * 0.48, 0, 0);
+    } else if (!holdingRifle && this.carbineMesh.parent !== this.rig.backMount) {
+      this.rig.backMount.add(this.carbineMesh);
+      this.carbineMesh.position.set(0.04, 0.02, -0.07);
+      this.carbineMesh.rotation.set(0.35, 0, 0.65);
     }
 
     // Weapon heat dissipation
@@ -790,9 +909,13 @@ export class PlayerController {
 
         if (this.grounded) {
           const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-          this.walkCycle += dt * horizSpeed * (isConverted ? 1.32 : 1.12);
-          this.headBobPhase += dt * horizSpeed * 1.15;
-          onFootstep(canSprint || isConverted);
+          this.walkCycle += dt * horizSpeed * (isConverted ? 1.25 : 1.08);
+          this.headBobPhase += dt * horizSpeed * 1.08;
+          const stepSign = Math.sin(this.walkCycle) >= 0 ? 1 : -1;
+          if (stepSign !== this.lastStepSign && horizSpeed > 1.8) {
+            this.lastStepSign = stepSign;
+            onFootstep(canSprint || isConverted);
+          }
         }
       } else {
         const decel = 1 - Math.exp(-10.5 * dt);
@@ -999,45 +1122,75 @@ export class PlayerController {
     // FULL MULTI-JOINT PROCEDURAL BIOMECHANICAL ANIMATION (RDR2 / GOW / TLOU2 feel)
     // =========================================================================
     const speedRatio = Math.min(1, horizSpeed / 9.5);
-    const breath = Math.sin(elapsed * 2.1);
-    const targetSprintLean = this.grounded ? (canSprint ? 0.22 : speedRatio * 0.08) : 0.06;
+    const breath = Math.sin(elapsed * 2.0);
+    const inCombatStance = this.combatStanceTimer > 0 && speedRatio < 0.25;
+    const targetSprintLean = this.grounded ? (canSprint ? 0.24 : speedRatio * 0.09) : 0.06;
     this.sprintLean = THREE.MathUtils.lerp(this.sprintLean, targetSprintLean, 1 - Math.exp(-10 * dt));
 
-    const swing = Math.sin(this.walkCycle) * (isConverted ? 0.85 : canSprint ? 0.78 : 0.56) * speedRatio;
-    const kneeBendL = Math.max(0, -Math.cos(this.walkCycle)) * 0.62 * speedRatio;
-    const kneeBendR = Math.max(0, Math.cos(this.walkCycle)) * 0.62 * speedRatio;
-    const crouchOffset = this.landingCompression * 0.22;
+    const swing = Math.sin(this.walkCycle) * (isConverted ? 0.85 : canSprint ? 0.78 : 0.52) * speedRatio;
+    const kneeBendL = Math.max(0, -Math.cos(this.walkCycle)) * 0.65 * speedRatio;
+    const kneeBendR = Math.max(0, Math.cos(this.walkCycle)) * 0.65 * speedRatio;
+    const crouchOffset =
+      this.landingCompression * 0.22 +
+      (inCombatStance ? 0.06 : 0) +
+      (this.recoveryTimer > 0 ? (this.recoveryTimer / 0.55) * 0.32 : 0);
+
+    // Death collapse pose override
+    if (this.hp <= 0) {
+      const fall = 1 - Math.min(1, this.deathAnimTimer / 0.85);
+      if (this.pelvis) this.pelvis.position.y = THREE.MathUtils.lerp(this.basePelvisY, 0.22, fall);
+      if (this.torso) this.torso.rotation.x = fall * 1.25;
+      if (this.legL) this.legL.rotation.x = -fall * 0.7;
+      if (this.legR) this.legR.rotation.x = -fall * 0.5;
+      if (this.armL) this.armL.rotation.x = -fall * 0.9;
+      if (this.armR) this.armR.rotation.x = -fall * 0.8;
+      this.syncTransform();
+      return;
+    }
 
     if (!this.grounded && this.dodgeTimer <= 0) {
-      // Natural airborne pose: legs bend athletically, arms balance
       const rise = THREE.MathUtils.clamp(this.vel.y / 12, -1, 1);
       if (this.legL) this.legL.rotation.x = -0.35 - rise * 0.25;
       if (this.legR) this.legR.rotation.x = 0.25 - rise * 0.15;
       if (this.legLShin) this.legLShin.rotation.x = 0.55;
       if (this.legRShin) this.legRShin.rotation.x = 0.35;
+    } else if (inCombatStance) {
+      if (this.legL) this.legL.rotation.x = -0.22;
+      if (this.legR) this.legR.rotation.x = 0.24;
+      if (this.legLShin) this.legLShin.rotation.x = 0.28;
+      if (this.legRShin) this.legRShin.rotation.x = 0.34;
     } else {
-      if (this.legL) this.legL.rotation.x = swing - crouchOffset * 1.4;
-      if (this.legR) this.legR.rotation.x = -swing - crouchOffset * 1.4;
-      if (this.legLShin) this.legLShin.rotation.x = kneeBendL + crouchOffset * 2.1;
-      if (this.legRShin) this.legRShin.rotation.x = kneeBendR + crouchOffset * 2.1;
+      if (this.legL) this.legL.rotation.x = swing - crouchOffset * 1.2;
+      if (this.legR) this.legR.rotation.x = -swing - crouchOffset * 1.2;
+      if (this.legLShin) this.legLShin.rotation.x = kneeBendL + crouchOffset * 1.8;
+      if (this.legRShin) this.legRShin.rotation.x = kneeBendR + crouchOffset * 1.8;
     }
 
     if (this.pelvis) {
+      const idleShift = speedRatio < 0.05 ? Math.sin(elapsed * 0.95) * 0.025 : 0;
+      this.pelvis.position.x = idleShift;
       this.pelvis.position.y =
-        this.basePelvisY - crouchOffset + Math.abs(Math.sin(this.walkCycle)) * 0.045 * speedRatio;
-      this.pelvis.rotation.y = Math.sin(this.walkCycle) * 0.08 * speedRatio;
+        this.basePelvisY - crouchOffset + Math.abs(Math.sin(this.walkCycle)) * 0.042 * speedRatio;
+      this.pelvis.rotation.y = inCombatStance ? -0.24 : Math.sin(this.walkCycle) * 0.08 * speedRatio;
     }
 
     if (this.torso) {
+      const flinchX = this.hitFlinchTimer > 0 ? -(this.hitFlinchTimer / 0.22) * 0.38 : 0;
       const combatTwist =
-        this.attackTimer > 0
-          ? (this.comboStep === 1 ? -0.45 : 0.45) * (this.attackTimer / 0.24)
-          : -Math.sin(this.walkCycle) * 0.09 * speedRatio;
+        this.finisherTimer > 0
+          ? Math.sin((1 - this.finisherTimer / 0.46) * Math.PI) * 0.72
+          : this.heavyAttackTimer > 0
+            ? (0.5 - this.heavyAttackTimer / 0.42) * 1.25
+            : this.attackTimer > 0
+              ? (this.comboStep === 1 ? -0.48 : 0.48) * (this.attackTimer / 0.24)
+              : inCombatStance
+                ? 0.22
+                : -Math.sin(this.walkCycle) * 0.09 * speedRatio;
       this.torso.position.y =
-        this.baseTorsoY - crouchOffset * 0.6 + breath * 0.014 * (1 - speedRatio * 0.6);
-      this.torso.rotation.x = this.sprintLean + crouchOffset * 0.7;
+        this.baseTorsoY - crouchOffset * 0.25 + breath * 0.008 * (1 - speedRatio * 0.5);
+      this.torso.rotation.x = this.sprintLean + crouchOffset * 0.45 + flinchX;
       this.torso.rotation.y = combatTwist;
-      this.torso.rotation.z = this.turnBankAngle * 0.6;
+      this.torso.rotation.z = this.turnBankAngle * 0.55;
     }
 
     // Subtle Head Look-Tracking toward Camera Aim Direction
@@ -1046,48 +1199,76 @@ export class PlayerController {
       let headDiff = camLookYaw - this.facingYaw;
       while (headDiff > Math.PI) headDiff -= Math.PI * 2;
       while (headDiff < -Math.PI) headDiff += Math.PI * 2;
-      const idleGlance = speedRatio < 0.05 ? Math.sin(elapsed * 0.75) * 0.08 : 0;
+      const idleGlance = speedRatio < 0.05 ? Math.sin(elapsed * 0.72) * 0.09 : 0;
       this.head.rotation.y = THREE.MathUtils.clamp(headDiff * 0.55 + idleGlance, -0.58, 0.58);
-      this.head.rotation.x = THREE.MathUtils.clamp(-this.camPitch * 0.35 + breath * 0.02, -0.3, 0.3);
+      this.head.rotation.x = THREE.MathUtils.clamp(-this.camPitch * 0.32 + breath * 0.015, -0.28, 0.28);
     }
 
-    // Arms & Forearms with natural elbow curl, weapon aim, block, and melee follow-through
+    // Arms & Forearms with natural elbow curl, weapon aim, block, heavy cleave, finisher & interact reach
     if (this.armL) {
       if (this.blocking) {
         this.armL.rotation.x = -1.25;
         this.armL.rotation.z = -0.32;
+      } else if (this.finisherTimer > 0) {
+        const t = 1 - this.finisherTimer / 0.46;
+        this.armL.rotation.x = -2.2 + t * 2.8;
+        this.armL.rotation.z = -0.18;
       } else if (isConverted && this.attackTimer > 0) {
         const t = 1 - this.attackTimer / 0.26;
         this.armL.rotation.x = -2.0 + t * 3.1;
         this.armL.rotation.z = -0.25;
+      } else if (inCombatStance) {
+        this.armL.rotation.x = -0.68 + breath * 0.04;
+        this.armL.rotation.z = -0.14;
       } else {
-        this.armL.rotation.x = isConverted ? -0.52 - swing * 0.9 : -swing * 0.78 - 0.08;
-        this.armL.rotation.z = -0.07 - breath * 0.015;
+        this.armL.rotation.x = isConverted ? -0.52 - swing * 0.9 : -swing * 0.72 - 0.06;
+        this.armL.rotation.z = -0.08 - breath * 0.015;
       }
     }
     if (this.armLForearm) {
-      this.armLForearm.rotation.x = this.blocking ? -0.65 : -0.22 - speedRatio * 0.32;
+      this.armLForearm.rotation.x = this.blocking ? -0.78 : inCombatStance ? -0.95 : -0.24 - speedRatio * 0.34;
     }
 
     if (this.armR) {
       if (this.rangedRecoilTimer > 0) {
-        this.armR.rotation.x = -1.48 - (this.rangedRecoilTimer / 0.18) * 0.28;
+        this.armR.rotation.x = -1.48 - (this.rangedRecoilTimer / 0.18) * 0.24;
         this.armR.rotation.z = 0.05;
       } else if (this.blocking) {
         this.armR.rotation.x = -1.15;
         this.armR.rotation.z = 0.32;
+      } else if (this.finisherTimer > 0) {
+        const t = 1 - this.finisherTimer / 0.46;
+        this.armR.rotation.x = t < 0.35 ? -2.65 : -2.65 + ((t - 0.35) / 0.65) * 3.85;
+        this.armR.rotation.z = 0.18;
+      } else if (this.heavyAttackTimer > 0) {
+        const t = 1 - this.heavyAttackTimer / 0.42;
+        this.armR.rotation.x = t < 0.38 ? -2.45 * (t / 0.38) : -2.45 + ((t - 0.38) / 0.62) * 3.55;
+        this.armR.rotation.z = -0.45 + t * 1.1;
       } else if (this.attackTimer > 0) {
         const t = 1 - this.attackTimer / (isConverted ? 0.26 : 0.24);
         this.armR.rotation.x = -1.85 + t * 2.95;
         this.armR.rotation.z = this.comboStep === 1 ? 0.65 : -0.38;
+      } else if (this.interactAnimTimer > 0) {
+        const t = Math.sin((this.interactAnimTimer / 0.42) * Math.PI);
+        this.armR.rotation.x = -1.15 * t;
+        this.armR.rotation.z = 0.1 * t;
+      } else if (inCombatStance) {
+        this.armR.rotation.x = -0.58 - breath * 0.04;
+        this.armR.rotation.z = 0.18;
       } else {
-        this.armR.rotation.x = isConverted ? -0.52 + swing * 0.9 : swing * 0.78 - 0.08;
-        this.armR.rotation.z = 0.07 + breath * 0.015;
+        this.armR.rotation.x = isConverted ? -0.52 + swing * 0.9 : swing * 0.72 - 0.06;
+        this.armR.rotation.z = 0.08 + breath * 0.015;
       }
     }
     if (this.armRForearm) {
       this.armRForearm.rotation.x =
-        this.rangedRecoilTimer > 0 ? -0.1 : this.attackTimer > 0 ? -0.18 : -0.24 - speedRatio * 0.34;
+        this.rangedRecoilTimer > 0
+          ? -0.08
+          : this.attackTimer > 0
+            ? -0.18
+            : inCombatStance
+              ? -0.82
+              : -0.26 - speedRatio * 0.34;
     }
 
     this.syncTransform();

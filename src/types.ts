@@ -28,13 +28,19 @@ export type ScreenState = 'title' | 'playing' | 'paused' | 'gameover' | 'cutscen
 export type MissionPhase =
   | 'prologue_training'
   | 'haven_explore'
+  | 'chapter_arrival'
   | 'impact_relays'
   | 'impact_boss'
   | 'chorus_boss'
+  | 'chapter_gateway'
   | 'world_collapse'
   | 'impact_victory'
   | 'creator_build'
   | 'creator_play';
+
+export type CampaignStep = 'arrival' | 'relays' | 'boss' | 'gateway' | 'complete';
+
+export type VisualContextMode = 'exploration' | 'combat' | 'ability' | 'symbiote' | 'cinematic';
 
 export type InfectionStage = 0 | 1 | 2 | 3 | 4;
 
@@ -149,6 +155,11 @@ export interface SaveData {
   relaysStabilizedTotal: number;
   bossesDefeated: number;
   prologueCompleted: boolean;
+  /** Sequential campaign chapter: 0 = Prologue, 1..8 = Dimensions 1..8, 9 = Complete */
+  campaignChapter: number;
+  campaignStep: CampaignStep;
+  activeCampaignWorld: WorldId;
+  seenGuidedTips: string[];
   completedWorlds: PlayableDimensionId[];
   unlockedWorlds: WorldId[];
   abilityLevels: number[]; // length 8, values 1..3

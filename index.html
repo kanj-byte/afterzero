@@ -431,6 +431,68 @@
       font-size: 11px;
       color: var(--muted);
       margin-top: 3px;
+      line-height: 1.35;
+    }
+    .hud-objective-task {
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffd88a;
+      margin-top: 5px;
+      line-height: 1.3;
+    }
+    .hud-objective-hint {
+      font-size: 10px;
+      color: #8cc4dc;
+      margin-top: 3px;
+      line-height: 1.3;
+    }
+
+    /* Non-Blocking Live Radio Comms Bar */
+    #comms-bar {
+      position: fixed;
+      top: 108px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(560px, 86vw);
+      background: rgba(7, 13, 22, 0.92);
+      border: 1px solid rgba(45, 226, 255, 0.38);
+      border-left: 3px solid var(--cyan);
+      padding: 8px 14px;
+      z-index: 23;
+      pointer-events: none;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    }
+    .comms-speaker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: var(--cyan);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .comms-text {
+      font-size: 13px;
+      color: #e6f1fc;
+      line-height: 1.4;
+    }
+
+    /* Contextual Single-Step Onboarding Guide Pill */
+    #guide-tip-pill {
+      position: fixed;
+      top: 70%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(10, 18, 28, 0.9);
+      border: 1px solid rgba(255, 210, 76, 0.52);
+      padding: 6px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #ffe299;
+      z-index: 22;
+      pointer-events: none;
+      text-align: center;
+      max-width: 82vw;
     }
 
     /* Compass + Boss Bar + Combo Banner */
@@ -1121,10 +1183,10 @@
 
       <nav class="menu-nav" aria-label="Main Menu">
         <button id="btn-play" data-start="true" class="btn btn-primary" type="button">
-          <span>PLAY — AFTERZERO CHRONICLES</span><span>▶</span>
+          <span id="btn-play-label">START CAMPAIGN — PROLOGUE &amp; DIMENSION 1</span><span>▶</span>
         </button>
         <button id="btn-quick-impact" class="btn btn-amber" type="button">
-          <span>QUICK DEPLOY: WORLD 1 IMPACT</span><span>⚡</span>
+          <span>ENTER LAST HAVEN SANCTUARY</span><span>⌂</span>
         </button>
         <div class="menu-subgrid">
           <button id="btn-worlds" class="btn" type="button"><span>8 DIMENSIONS</span><span>8 LIVE</span></button>
@@ -1160,6 +1222,8 @@
           <div class="hud-world-name" id="hud-world-label">THE LAST HAVEN</div>
           <div class="hud-objective-title" id="hud-obj-title">Explore The Last Haven</div>
           <div class="hud-objective-sub" id="hud-obj-sub">Speak to Commander Vance or step into any Dimension Portal</div>
+          <div class="hud-objective-task" id="hud-obj-task"></div>
+          <div class="hud-objective-hint hidden" id="hud-obj-hint"></div>
           <div id="side-mission-box" class="hidden"></div>
         </div>
 
@@ -1198,7 +1262,12 @@
       </div>
 
       <div id="crosshair" class="hidden"></div>
+      <div id="comms-bar" class="hidden">
+        <div class="comms-speaker" id="comms-speaker">COMMANDER VANCE</div>
+        <div class="comms-text" id="comms-text"></div>
+      </div>
       <div id="interact-prompt" class="hidden">[E] INTERACT</div>
+      <div id="guide-tip-pill" class="hidden"></div>
       <div id="gateway-inspect-card" class="hidden">
         <div class="gw-kicker" id="gw-kicker">DIMENSIONAL GATEWAY</div>
         <div class="gw-title" id="gw-title">WORLD 1: IMPACT</div>
@@ -1235,7 +1304,7 @@
         <button class="rz-btn play-toggle" id="rz-play-btn" data-rz-act="toggle_play" type="button">TEST PLAY</button>
       </div>
 
-      <div class="controls-hint" id="hud-controls-hint">LMB Melee • RMB/K Carbine • V Dodge • X Block/Parry • 1-8 Fracture • Z/H/N/M Symbiote • C Cure • U Suppress • G Med</div>
+      <div class="controls-hint" id="hud-controls-hint">LMB Light • Shift+LMB/L Heavy • RMB/K Carbine • V Dodge • X Block/Parry • E Execute/Interact • 1-8 Fracture • C Cure</div>
 
       <div class="hud-bottom">
         <div class="vitals-panel">
