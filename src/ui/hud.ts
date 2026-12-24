@@ -3,7 +3,6 @@ import {
   ABILITY_COMBOS,
   ACHIEVEMENTS_CATALOG,
   COMMANDER_DIALOGUE,
-  DR_LYRA_DIALOGUE,
   EVOLUTION_PATHS,
   MULTIPLAYER_MODES,
   STORY_CHAPTERS,
@@ -16,6 +15,23 @@ import {
   resolveCampaignEnding,
 } from '../core/rules.js';
 import { CHAPTER_NARRATIVES } from '../core/story.js';
+import {
+  CHAPTER_ARRIVAL_OBJECTIVES,
+  HAVEN_DIALOGUE,
+  LORE_LOGS,
+  SIDE_MISSIONS,
+  type Revelation,
+} from '../story/campaignData.js';
+import {
+  CRAFT_RECIPES,
+  SYMBIOTE_ABILITIES,
+  SYMBIOTE_MUTATIONS,
+  WEAPONS_CATALOG,
+  getWeaponDef,
+  getWeaponUpgradeCost,
+  type CraftRecipeId,
+  type SymbioteAbilitySlotIndex,
+} from '../systems/symbioteSystem.js';
 import type {
   AbilityComboDef,
   EvolutionPath,
@@ -24,6 +40,7 @@ import type {
   InfectionStage,
   KeyBindings,
   MissionPhase,
+  MultiplayerMatchState,
   MultiplayerMode,
   PlayableDimensionId,
   PlayerCustomization,
@@ -33,15 +50,27 @@ import type {
   RoomSummary,
   SaveData,
   SuitColorId,
+  SymbioteMutationId,
+  WeaponId,
   WorldId,
 } from '../types.js';
 
 export interface HudCallbacks {
   onPlayHaven: () => void;
+  onStartPrologue: () => void;
   onDeployWorld: (world: WorldId) => void;
   onOpenRealmZero: (blueprint?: RealmZeroBlueprint) => void;
   onSelectPath: (path: EvolutionPath) => void;
   onUpgradeAbility: (slotIndex: number) => { ok: boolean; reason?: string };
+  onUnlockOrEquipWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
+  onUpgradeWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
+  onCycleWeapon: () => void;
+  onCraftItem: (id: CraftRecipeId) => { ok: boolean; reason?: string };
+  onUnlockMutation: (id: SymbioteMutationId) => { ok: boolean; reason?: string };
+  onUseCureOrPurge: () => void;
+  onUseSuppressor: () => void;
+  onUseMedInjector: () => void;
+  onCastSymbioteAbility: (slotIdx: SymbioteAbilitySlotIndex) => void;
   onUpdateCustomization: (patch: Partial<PlayerCustomization>) => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onResetSave: () => void;
@@ -60,6 +89,7 @@ export interface HudCallbacks {
   onCutsceneSkip: () => void;
   onFetchRooms: () => Promise<RoomSummary[]>;
   onCreateRoom: (mode: MultiplayerMode, world: WorldId) => void;
+  onQuickMatch: (mode: MultiplayerMode, world: WorldId) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onSyncSquadWorld: (world: WorldId) => void;
@@ -67,7 +97,10 @@ export interface HudCallbacks {
   getMultiplayerSnapshot: () => {
     connected: boolean;
     roomCode: string | null;
+    isHost: boolean;
     mode: MultiplayerMode;
+    currentWorld: WorldId;
+    match: MultiplayerMatchState | null;
     remotes: RemotePlayerState[];
     chat: Array<{ callsign: string; text: string }>;
   };
@@ -95,6 +128,12 @@ export class HudManager {
   private crosshair = document.getElementById('crosshair')!;
   private alertBanner = document.getElementById('alert-banner')!;
   private comboBanner = document.getElementById('combo-banner')!;
+  private whisperBanner = document.getElementById('whisper-banner')!;
+  private eventBanner = document.getElementById('event-banner')!;
+  private mpMatchBanner = document.getElementById('mp-match-banner')!;
+  private bossIntroCard = document.getElementById('boss-intro-card')!;
+  private floatingLayer = document.getElementById('floating-fx-layer')!;
+  private sideMissionBox = document.getElementById('side-mission-box')!;
   private interactPrompt = document.getElementById('interact-prompt')!;
   private relayWrap = document.getElementById('relay-progress-wrap')!;
   private relayFill = document.getElementById('relay-fill')!;
@@ -119,6 +158,13 @@ export class HudManager {
   private envVal = document.getElementById('env-val')!;
   private envFill = document.getElementById('env-fill')!;
 
+  private weaponNameLabel = document.getElementById('weapon-name-label')!;
+  private weaponHeatFill = document.getElementById('weapon-heat-fill')!;
+  private supplyCureVal = document.getElementById('supply-cure-val')!;
+  private supplySuppressVal = document.getElementById('supply-suppress-val')!;
+  private supplyMedVal = document.getElementById('supply-med-val')!;
+  private symbioteBar = document.getElementById('symbiote-bar')!;
+
   private worldLabel = document.getElementById('hud-world-label')!;
   private objTitle = document.getElementById('hud-obj-title')!;
   private objSub = document.getElementById('hud-obj-sub')!;
@@ -128,17 +174,22 @@ export class HudManager {
   private scoreEl = document.getElementById('hud-score')!;
   private levelEl = document.getElementById('hud-level')!;
   private shardsEl = document.getElementById('hud-shards')!;
+  private scrapEl = document.getElementById('hud-scrap')!;
   private mpPill = document.getElementById('mp-pill')!;
   private muteBtn = document.getElementById('hud-btn-mute')!;
 
   private abilitySlots: HTMLElement[] = [];
   private abilityCdMasks: HTMLElement[] = [];
   private abilityLvlBadges: HTMLElement[] = [];
+  private symSlots: HTMLElement[] = [];
+  private symCdMasks: HTMLElement[] = [];
 
   private activeDialogueLines: string[] = COMMANDER_DIALOGUE;
+  private activeDialogueNpc: 'vance' | 'lyra' | 'rook' | 'mara' = 'vance';
   private dialogueIndex = 0;
   private alertTimer = 0;
   private comboTimer = 0;
+  private whisperTimer = 0;
   private menuVisible = false;
   private lastSave!: SaveData;
   private cb: HudCallbacks;
@@ -146,6 +197,7 @@ export class HudManager {
   constructor(cb: HudCallbacks) {
     this.cb = cb;
     this.buildAbilityBar();
+    this.buildSymbioteBar();
     this.bindStaticButtons();
     this.adaptCopyForPointer();
   }
@@ -191,10 +243,46 @@ export class HudManager {
     }
   }
 
+  private buildSymbioteBar(): void {
+    this.symbioteBar.innerHTML = '';
+    this.symSlots = [];
+    this.symCdMasks = [];
+    SYMBIOTE_ABILITIES.forEach((sa, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sym-slot locked';
+      btn.title = `${sa.name} (Stage ${sa.requiredStage}+): ${sa.description}`;
+      btn.innerHTML = `
+        <span class="sym-key">${sa.keyLabel}</span>
+        <span class="sym-name">${sa.shortName}</span>
+        <span class="sym-cd hidden"></span>
+      `;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cb.onCastSymbioteAbility(idx as SymbioteAbilitySlotIndex);
+      });
+      this.symbioteBar.appendChild(btn);
+      this.symSlots.push(btn);
+      this.symCdMasks.push(btn.querySelector('.sym-cd') as HTMLElement);
+    });
+  }
+
   private bindStaticButtons(): void {
     document.getElementById('btn-play')!.addEventListener('click', () => {
       this.cb.onUiClick();
-      this.cb.onPlayHaven();
+      if (!this.lastSave?.prologueCompleted) {
+        this.cb.onStartPrologue();
+      } else {
+        this.cb.onPlayHaven();
+      }
+    });
+    document.getElementById('btn-prologue')!.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.cb.onStartPrologue();
+    });
+    document.getElementById('btn-codex')!.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.openCodexModal();
     });
     document.getElementById('btn-quick-impact')!.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -229,9 +317,34 @@ export class HudManager {
       this.cb.onUiClick();
       this.openWorldsModal();
     });
+    document.getElementById('hud-btn-codex')!.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.openCodexModal();
+    });
+    document.getElementById('hud-btn-forge')!.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.openCharacterModal(this.lastSave);
+    });
     document.getElementById('hud-btn-mp')!.addEventListener('click', () => {
       this.cb.onUiClick();
       void this.openMultiplayerModal();
+    });
+    document.getElementById('weapon-cycle-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cb.onUiClick();
+      this.cb.onCycleWeapon();
+    });
+    document.getElementById('supply-cure-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cb.onUseCureOrPurge();
+    });
+    document.getElementById('supply-suppress-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cb.onUseSuppressor();
+    });
+    document.getElementById('supply-med-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cb.onUseMedInjector();
     });
     this.mpPill.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -256,8 +369,12 @@ export class HudManager {
     });
     document.getElementById('dlg-deploy')!.addEventListener('click', () => {
       this.cb.onUiClick();
+      const npc = this.activeDialogueNpc;
       this.closeDialogue();
-      this.openWorldsModal();
+      if (npc === 'rook') this.openCharacterModal(this.lastSave);
+      else if (npc === 'lyra') this.openCodexModal();
+      else if (npc === 'mara') this.openStoryModal();
+      else this.openWorldsModal();
     });
     document.getElementById('dlg-close')!.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -314,11 +431,24 @@ export class HudManager {
     if (mh) mh.textContent = String(save.highScore);
     const ms = document.getElementById('menu-shards');
     if (ms) ms.textContent = String(save.fractureShards);
+    const msc = document.getElementById('menu-scrap');
+    if (msc) msc.textContent = String(save.salvageScrap);
     const mc = document.getElementById('menu-cleared');
     if (mc) mc.textContent = String(save.completedWorlds.length);
+    const mlore = document.getElementById('menu-lore');
+    if (mlore) mlore.textContent = String(save.discoveredLore.length);
 
     this.levelEl.textContent = String(save.level);
     this.shardsEl.textContent = String(save.fractureShards);
+    this.scrapEl.textContent = String(save.salvageScrap);
+    this.supplyCureVal.textContent = String(save.cureSerums);
+    this.supplySuppressVal.textContent = String(save.suppressorCharges);
+    this.supplyMedVal.textContent = String(save.medInjectors);
+
+    const wDef = getWeaponDef(save.equippedWeapon);
+    const wRank = save.weaponRanks[save.equippedWeapon] ?? 1;
+    this.weaponNameLabel.textContent = `${wDef.name.toUpperCase()} L${wRank}`;
+
     this.muteBtn.textContent = save.settings.muted ? 'SFX: OFF' : 'SFX: ON';
     for (let i = 0; i < this.abilityLvlBadges.length; i++) {
       this.abilityLvlBadges[i].textContent = `L${save.abilityLevels[i] ?? 1}`;
@@ -392,10 +522,24 @@ export class HudManager {
     this.modalBackdrop.classList.remove('hidden');
   }
 
-  public openDialogue(speaker: 'vance' | 'lyra' = 'vance'): void {
-    this.activeDialogueLines = speaker === 'lyra' ? DR_LYRA_DIALOGUE : COMMANDER_DIALOGUE;
-    document.getElementById('dlg-speaker')!.textContent =
-      speaker === 'lyra' ? 'DR. LYRA CHEN // FRACTURE RESEARCH LAB' : 'COMMANDER VANCE // MISSION HQ';
+  public openDialogue(speaker: 'vance' | 'lyra' | 'rook' | 'mara' = 'vance', clearedCount?: number): void {
+    const idx = Math.max(0, Math.min(8, clearedCount ?? this.lastSave?.completedWorlds.length ?? 0));
+    this.activeDialogueNpc = speaker;
+    this.activeDialogueLines = HAVEN_DIALOGUE[speaker]?.[idx] ?? COMMANDER_DIALOGUE;
+    const titles: Record<'vance' | 'lyra' | 'rook' | 'mara', string> = {
+      vance: 'COMMANDER ELIAS VANCE // MISSION HQ',
+      lyra: 'DR. LYRA CHEN // FRACTURE RESEARCH LAB',
+      rook: 'ROOK // HAVEN QUARTERMASTER & WEAPON FORGE',
+      mara: idx >= 7 ? 'MARA OKAFOR MEMORIAL // LAST HAVEN' : 'MARA OKAFOR // VANGUARD SCOUT',
+    };
+    const deployLabels: Record<'vance' | 'lyra' | 'rook' | 'mara', string> = {
+      vance: 'OPEN DIMENSIONS',
+      lyra: 'OPEN LORE CODEX',
+      rook: 'OPEN WEAPON FORGE',
+      mara: 'CAMPAIGN CHRONICLES',
+    };
+    document.getElementById('dlg-speaker')!.textContent = titles[speaker];
+    document.getElementById('dlg-deploy')!.textContent = deployLabels[speaker];
     this.dialogueIndex = 0;
     this.dialogueBox.classList.remove('hidden');
     this.renderDialogueLine();
@@ -444,9 +588,127 @@ export class HudManager {
     this.comboTimer = 2.6;
   }
 
+  public showWhisper(text: string, duration = 4.2): void {
+    this.whisperBanner.textContent = text;
+    this.whisperBanner.classList.remove('hidden');
+    this.whisperTimer = duration;
+  }
+
+  public setEventBanner(text: string | null): void {
+    if (text) {
+      this.eventBanner.textContent = text;
+      this.eventBanner.classList.remove('hidden');
+    } else {
+      this.eventBanner.classList.add('hidden');
+    }
+  }
+
+  public showBossIntro(title: string, epithet: string, speaker: string, line: string): void {
+    document.getElementById('bi-epithet')!.textContent = epithet;
+    document.getElementById('bi-title')!.textContent = title;
+    document.getElementById('bi-line')!.textContent = `${speaker}: "${line}"`;
+    this.bossIntroCard.classList.remove('hidden');
+  }
+
+  public hideBossIntro(): void {
+    this.bossIntroCard.classList.add('hidden');
+  }
+
+  public spawnFloatingText(xPx: number, yPx: number, text: string, color = '#eef6ff', large = false): void {
+    if (this.floatingLayer.childElementCount > 24) {
+      this.floatingLayer.firstElementChild?.remove();
+    }
+    const el = document.createElement('div');
+    el.className = 'float-num';
+    el.textContent = text;
+    el.style.left = `${Math.round(xPx)}px`;
+    el.style.top = `${Math.round(yPx)}px`;
+    el.style.color = color;
+    if (large) el.style.fontSize = '20px';
+    this.floatingLayer.appendChild(el);
+    setTimeout(() => el.remove(), 860);
+  }
+
+  public setSideMissionHtml(html: string | null): void {
+    if (html) {
+      this.sideMissionBox.innerHTML = html;
+      this.sideMissionBox.classList.remove('hidden');
+    } else {
+      this.sideMissionBox.classList.add('hidden');
+    }
+  }
+
   public clearTransientBanners(): void {
     this.comboTimer = 0;
+    this.whisperTimer = 0;
     this.comboBanner.classList.add('hidden');
+    this.whisperBanner.classList.add('hidden');
+    this.eventBanner.classList.add('hidden');
+    this.bossIntroCard.classList.add('hidden');
+  }
+
+  public openCodexModal(): void {
+    const disc = new Set(this.lastSave.discoveredLore);
+    const revLabels: Record<Revelation, string> = {
+      cause: 'I. The Cause of Day Zero',
+      worlds: 'II. Why the Eight Worlds Exist',
+      energy: 'III. Origin of Fracture Energy',
+      symbiote: 'IV. The Symbiote & The Chorus',
+      threat: 'V. The Real Threat Behind the Collapse',
+    };
+    const unlockedRevs = new Set<Revelation>();
+    for (const log of LORE_LOGS) {
+      if (log.revelation && disc.has(log.id)) unlockedRevs.add(log.revelation);
+    }
+
+    this.modalContent.innerHTML = `
+      <div class="modal-header">
+        <h2 class="modal-title">AFTERZERO CODEX — LORE (${disc.size}/${LORE_LOGS.length}) &amp; SIDE CONTRACTS</h2>
+        <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
+      </div>
+      <div style="background:rgba(14,24,40,0.92); border:1px solid var(--border-cyan); padding:11px 13px;">
+        <div style="font-size:11px; letter-spacing:0.15em; color:var(--cyan); margin-bottom:6px;">THE FIVE FRACTURE MYSTERIES</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:6px; font-size:12px;">
+          ${(Object.keys(revLabels) as Revelation[])
+            .map((r) => {
+              const ok = unlockedRevs.has(r);
+              return `<div style="color:${ok ? 'var(--green)' : 'var(--muted)'};">${ok ? '✓' : '○'} ${escapeHtml(revLabels[r])}</div>`;
+            })
+            .join('')}
+        </div>
+      </div>
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--amber);">SIDE MISSIONS (${this.lastSave.completedSideMissions.length}/${SIDE_MISSIONS.length} COMPLETE)</div>
+      <div class="world-grid">
+        ${SIDE_MISSIONS.map((sm) => {
+          const done = this.lastSave.completedSideMissions.includes(sm.id);
+          return `
+          <div class="world-card" style="padding:9px; border-color:${done ? 'var(--green)' : 'rgba(255,255,255,0.12)'};">
+            <div class="world-card-top">
+              <span style="font-weight:700; font-size:12px; color:${done ? 'var(--green)' : 'var(--amber)'};">${done ? '✓ ' : ''}${escapeHtml(sm.title)}</span>
+              <span class="world-tag ${done ? 'tag-clear' : 'tag-live'}">${escapeHtml(sm.world.toUpperCase())}</span>
+            </div>
+            <div style="font-size:11px; color:var(--muted);">Giver: ${escapeHtml(sm.giver)} &bull; +${sm.rewardShards} Shards, +${sm.rewardScrap} Scrap</div>
+            <p class="world-desc">${escapeHtml(sm.description)}</p>
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">DISCOVERED DATA LOGS</div>
+      <div style="display:grid; gap:8px;">
+        ${LORE_LOGS.map((log) => {
+          const found = disc.has(log.id);
+          return `
+          <div style="padding:9px 12px; background:rgba(12,20,34,0.9); border:1px solid ${found ? 'var(--border-cyan)' : 'rgba(255,255,255,0.08)'};">
+            <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px;">
+              <b style="color:${found ? 'var(--cyan)' : 'var(--muted)'};">${found ? escapeHtml(log.title) : '[ENCRYPTED TERMINAL — EXPLORE ' + escapeHtml(log.world.toUpperCase()) + ']'}</b>
+              <span style="color:var(--muted);">${escapeHtml(log.world.toUpperCase())}${found ? ' • ' + escapeHtml(log.author) : ''}</span>
+            </div>
+            ${found ? `<p style="margin:6px 0 0; font-size:12px; line-height:1.48; color:#d8e8fa;">${escapeHtml(log.text)}</p>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    `;
+    this.showModal();
+    document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
   }
 
   public openStoryModal(): void {
@@ -552,7 +814,7 @@ export class HudManager {
         <div style="background:rgba(16,58,44,0.45); border:1px solid var(--green); padding:12px 14px; display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div>
-              <div style="font-size:11px; color:var(--green); letter-spacing:0.14em;">CONNECTED TO LIVE SQUAD LOBBY</div>
+              <div style="font-size:11px; color:var(--green); letter-spacing:0.14em;">CONNECTED TO LIVE SQUAD LOBBY (${snap.isHost ? 'ROOM HOST — ENEMY AUTHORITY' : 'SQUAD CLIENT'})</div>
               <div style="font-size:19px; font-weight:700; letter-spacing:0.16em;">ROOM CODE: ${escapeHtml(snap.roomCode)} &bull; ${escapeHtml(snap.mode.toUpperCase())}</div>
             </div>
             <div style="display:flex; gap:8px;">
@@ -567,7 +829,7 @@ export class HudManager {
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <select id="mp-sync-world" class="field-input">
-              ${WORLDS.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}
+              ${WORLDS.map((w) => `<option value="${w.id}" ${w.id === snap.currentWorld ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('')}
             </select>
             <button id="mp-sync-btn" class="btn btn-small btn-amber" type="button">WARP SQUAD TO WORLD</button>
           </div>
@@ -596,6 +858,7 @@ export class HudManager {
               ${WORLDS.map((w) => `<option value="${w.id}" ${w.id === 'impact' ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('')}
             </select>
             <button id="mp-create" class="btn btn-green" type="button"><span>CREATE LIVE LOBBY</span><span>▶</span></button>
+            <button id="mp-quickmatch" class="btn btn-primary" type="button"><span>QUICK MATCH (AUTO-JOIN)</span><span>⚡</span></button>
           </div>
           <div style="background:rgba(14,22,36,0.9); border:1px solid var(--border-amber); padding:13px; display:flex; flex-direction:column; gap:9px;">
             <div style="font-size:13px; font-weight:700; color:var(--amber); letter-spacing:0.12em;">JOIN BY ROOM CODE</div>
@@ -622,7 +885,11 @@ export class HudManager {
                   &bull; ${escapeHtml(r.world.toUpperCase())}
                   &bull; Host: ${escapeHtml(r.hostName)} (${r.playerCount}/${r.maxPlayers})
                 </div>
-                <button class="btn btn-small btn-primary mp-quick-join" data-code="${escapeHtml(r.code)}" type="button">JOIN</button>
+                ${
+                  r.code === snap.roomCode
+                    ? `<button class="btn btn-small" disabled style="opacity:0.6;" type="button">IN ROOM</button>`
+                    : `<button class="btn btn-small btn-primary mp-quick-join" data-code="${escapeHtml(r.code)}" type="button">JOIN</button>`
+                }
               </div>`
                 )
                 .join('')
@@ -646,6 +913,12 @@ export class HudManager {
       const world = (document.getElementById('mp-world') as HTMLSelectElement).value as WorldId;
       this.closeModal();
       this.cb.onCreateRoom(mode, world);
+    });
+    document.getElementById('mp-quickmatch')?.addEventListener('click', () => {
+      const mode = (document.getElementById('mp-mode') as HTMLSelectElement).value as MultiplayerMode;
+      const world = (document.getElementById('mp-world') as HTMLSelectElement).value as WorldId;
+      this.closeModal();
+      this.cb.onQuickMatch(mode, world);
     });
     document.getElementById('mp-join-btn')?.addEventListener('click', () => {
       const code = (document.getElementById('mp-join-code') as HTMLInputElement).value.trim().toUpperCase();
@@ -769,11 +1042,89 @@ export class HudManager {
           <div style="font-size:12px; color:var(--cyan); letter-spacing:0.12em;">LEVEL ${save.level} VANGUARD &bull; ${escapeHtml(save.customization.callsign)}</div>
           <div style="font-size:13px; color:var(--muted); margin-top:3px;">XP: ${save.xp} / ${xpNext} (${xpPct}%)</div>
         </div>
-        <div style="font-size:13px; color:var(--muted);">
-          Fracture Shards: <b style="color:#ffd24c">${save.fractureShards}</b> &bull;
-          Worlds Cleared: <b style="color:var(--green)">${save.completedWorlds.length}/8</b> &bull;
-          Bosses: <b style="color:var(--text)">${save.bossesDefeated}</b>
+        <div style="font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <span>Shards: <b style="color:#ffd24c">${save.fractureShards}</b></span>
+          <span>Scrap: <b style="color:var(--amber)">${save.salvageScrap}</b></span>
+          <span>Bio-Samples: <b style="color:var(--green)">${save.bioSamples}</b></span>
+          <span>Biomass: <b style="color:#ff5b84">${save.biomass}</b></span>
+          <span>Worlds: <b style="color:var(--cyan)">${save.completedWorlds.length}/8</b></span>
         </div>
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--amber);">A. RANGED WEAPON FORGE &amp; UPGRADES</div>
+      <div class="world-grid">
+        ${WEAPONS_CATALOG.map((w) => {
+          const unlocked = save.unlockedWeapons.includes(w.id);
+          const equipped = save.equippedWeapon === w.id;
+          const rank = save.weaponRanks[w.id] ?? 1;
+          const upCost = getWeaponUpgradeCost(w.id, rank);
+          return `
+          <div class="world-card" style="padding:10px; border-color:${equipped ? 'var(--cyan)' : 'rgba(255,255,255,0.12)'};">
+            <div class="world-card-top">
+              <span style="font-weight:700; font-size:13px; color:${equipped ? 'var(--cyan)' : 'var(--text)'};">${escapeHtml(w.name)}</span>
+              <span class="world-tag ${equipped ? 'tag-clear' : 'tag-live'}">${unlocked ? `RANK ${rank}/3` : `${w.unlockCost.scrap} SCRAP`}</span>
+            </div>
+            <p class="world-desc">${escapeHtml(w.description)}</p>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${
+                !unlocked
+                  ? `<button class="btn btn-small btn-amber w-equip-btn" data-wid="${w.id}" type="button">UNLOCK (${w.unlockCost.scrap} SCRAP)</button>`
+                  : equipped
+                    ? `<button class="btn btn-small" disabled style="opacity:0.65;" type="button">EQUIPPED</button>`
+                    : `<button class="btn btn-small btn-primary w-equip-btn" data-wid="${w.id}" type="button">EQUIP</button>`
+              }
+              ${
+                unlocked && upCost
+                  ? `<button class="btn btn-small btn-amber w-up-btn" data-wid="${w.id}" type="button">UPGRADE (${upCost.scrap} SCRAP / ${upCost.shards} SHARDS)</button>`
+                  : ''
+              }
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--green);">B. FIELD SURVIVAL CRAFTING (CURE SERUM &amp; SUPPRESSORS)</div>
+      <div class="world-grid">
+        ${CRAFT_RECIPES.map((rec) => {
+          const owned =
+            rec.id === 'cure_serum'
+              ? save.cureSerums
+              : rec.id === 'suppressor_charge'
+                ? save.suppressorCharges
+                : save.medInjectors;
+          const costParts = [];
+          if (rec.cost.bioSamples > 0) costParts.push(`${rec.cost.bioSamples} Bio`);
+          if (rec.cost.scrap > 0) costParts.push(`${rec.cost.scrap} Scrap`);
+          return `
+          <div class="world-card" style="padding:10px; border-color:rgba(50,245,155,0.3);">
+            <div class="world-card-top">
+              <span style="font-weight:700; font-size:13px; color:var(--green);">${escapeHtml(rec.name)}</span>
+              <span class="world-tag tag-clear">OWNED: ${owned}</span>
+            </div>
+            <p class="world-desc">${escapeHtml(rec.description)}</p>
+            <button class="btn btn-small btn-green craft-btn" data-rec="${rec.id}" type="button">CRAFT (${costParts.join(' + ')})</button>
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--crimson);">C. SYMBIOTE MUTATION TREE (BIOMASS: ${save.biomass})</div>
+      <div class="world-grid">
+        ${SYMBIOTE_MUTATIONS.map((m) => {
+          const owned = save.symbioteMutations.includes(m.id);
+          return `
+          <div class="world-card" style="padding:10px; border-color:${owned ? 'var(--crimson)' : 'rgba(255,46,91,0.28)'};">
+            <div class="world-card-top">
+              <span style="font-weight:700; font-size:13px; color:${owned ? '#ff7a99' : 'var(--text)'};">${owned ? '✓ ' : ''}${escapeHtml(m.name)}</span>
+              <span class="world-tag ${owned ? 'tag-clear' : 'tag-live'}">${owned ? 'ACTIVE' : `${m.biomassCost} BIOMASS`}</span>
+            </div>
+            <p class="world-desc">${escapeHtml(m.description)}</p>
+            ${
+              owned
+                ? `<button class="btn btn-small" disabled style="opacity:0.55;" type="button">MUTATION BONDED</button>`
+                : `<button class="btn btn-small mut-btn" data-mut="${m.id}" style="border-color:var(--crimson); color:#ff9ab3;" type="button">EVOLVE (${m.biomassCost} BIOMASS)</button>`
+            }
+          </div>`;
+        }).join('')}
       </div>
 
       <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">1. EVOLUTION PATH</div>
@@ -850,6 +1201,36 @@ export class HudManager {
     `;
     this.showModal();
     document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.w-equip-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onUnlockOrEquipWeapon(btn.dataset.wid as WeaponId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.2);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.w-up-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onUpgradeWeapon(btn.dataset.wid as WeaponId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.2);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.craft-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onCraftItem(btn.dataset.rec as CraftRecipeId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.2);
+        else this.showAlert('ITEM CRAFTED & EQUIPPED!', 1.8);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.mut-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onUnlockMutation(btn.dataset.mut as SymbioteMutationId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.2);
+        else this.showAlert('SYMBIOTE MUTATION EVOLVED!', 2.2);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
     this.modalContent.querySelectorAll<HTMLElement>('.path-card').forEach((card) => {
       card.addEventListener('click', () => {
         const p = card.dataset.path as EvolutionPath;
@@ -879,7 +1260,21 @@ export class HudManager {
 
   public openSettingsModal(settings: GameSettings): void {
     const qualities: GraphicsQuality[] = ['low', 'medium', 'high', 'ultra'];
-    const bindingKeys: Array<keyof KeyBindings> = ['forward', 'backward', 'left', 'right', 'jump', 'sprint', 'interact', 'purge', 'attack'];
+    const bindingKeys: Array<keyof KeyBindings> = [
+      'forward',
+      'backward',
+      'left',
+      'right',
+      'jump',
+      'sprint',
+      'dodge',
+      'block',
+      'ranged',
+      'attack',
+      'interact',
+      'purge',
+      'suppress',
+    ];
 
     this.modalContent.innerHTML = `
       <div class="modal-header">
@@ -1027,7 +1422,8 @@ export class HudManager {
         ${world !== 'haven' ? `<button id="p-haven" class="btn" type="button"><span>RETURN TO LAST HAVEN</span><span>⌂</span></button>` : ''}
         <button id="p-mp" class="btn btn-green" type="button"><span>MULTIPLAYER OPS</span><span>LIVE</span></button>
         <button id="p-rz" class="btn btn-violet" type="button"><span>REALM ZERO CREATOR</span><span>BUILD</span></button>
-        <button id="p-char" class="btn" type="button"><span>VANGUARD &amp; ABILITIES</span><span>LVL</span></button>
+        <button id="p-char" class="btn" type="button"><span>FORGE, CRAFTING &amp; SYMBIOTE</span><span>LVL</span></button>
+        <button id="p-codex" class="btn" type="button"><span>LORE CODEX &amp; SIDE CONTRACTS</span><span>LORE</span></button>
         <button id="p-settings" class="btn" type="button"><span>SETTINGS</span><span>⚙</span></button>
         <button id="p-menu" class="btn" type="button"><span>MAIN MENU</span><span>✕</span></button>
       </div>
@@ -1042,6 +1438,7 @@ export class HudManager {
     document.getElementById('p-mp')!.addEventListener('click', () => void this.openMultiplayerModal());
     document.getElementById('p-rz')!.addEventListener('click', () => void this.openRealmZeroModal());
     document.getElementById('p-char')!.addEventListener('click', () => this.openCharacterModal(this.lastSave));
+    document.getElementById('p-codex')!.addEventListener('click', () => this.openCodexModal());
     document.getElementById('p-settings')!.addEventListener('click', () => this.openSettingsModal(this.lastSave.settings));
     document.getElementById('p-menu')!.addEventListener('click', () => this.cb.onReturnToMenu());
   }
@@ -1147,6 +1544,9 @@ export class HudManager {
     energy: number;
     infection: number;
     infectionStage: InfectionStage;
+    weaponHeat: number;
+    weaponOverheated: boolean;
+    symCooldowns: [number, number, number, number];
     envMeter: number;
     envLabel: string;
     showEnvMeter: boolean;
@@ -1167,6 +1567,7 @@ export class HudManager {
     mpRoomCode: string | null;
     mpMode: MultiplayerMode;
     mpCount: number;
+    mpMatch: MultiplayerMatchState | null;
   }): void {
     if (this.alertTimer > 0) {
       this.alertTimer -= data.dt;
@@ -1175,6 +1576,10 @@ export class HudManager {
     if (this.comboTimer > 0) {
       this.comboTimer -= data.dt;
       if (this.comboTimer <= 0) this.comboBanner.classList.add('hidden');
+    }
+    if (this.whisperTimer > 0) {
+      this.whisperTimer -= data.dt;
+      if (this.whisperTimer <= 0) this.whisperBanner.classList.add('hidden');
     }
 
     const hpPct = Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100));
@@ -1187,12 +1592,35 @@ export class HudManager {
     this.energyFill.style.width = `${Math.max(0, Math.min(100, data.energy))}%`;
     this.energyVal.textContent = `${Math.round(data.energy)}`;
 
+    this.weaponHeatFill.style.width = `${Math.max(0, Math.min(100, data.weaponHeat))}%`;
+    this.weaponHeatFill.style.background = data.weaponOverheated
+      ? '#ff2e5b'
+      : 'linear-gradient(90deg, #2de2ff, #ff8a2b, #ff2e5b)';
+
     this.infFill.style.width = `${Math.max(0, Math.min(100, data.infection))}%`;
-    const stageNames = ['CLEAN', 'STAGE 1: CONTACT', 'STAGE 2: SPREAD', 'STAGE 3: CORRUPTION', 'STAGE 4: APEX SYMBIOTE'];
+    const stageNames = ['CLEAN', 'STAGE 1: CONTACT', 'STAGE 2: TRANSFORM', 'STAGE 3: CORRUPTION', 'STAGE 4: FULL CONVERSION'];
     this.infStageLabel.textContent = `INFECTION: ${stageNames[data.infectionStage]}`;
     this.infStageLabel.style.color =
       data.infectionStage >= 3 ? '#ff4772' : data.infectionStage >= 1 ? '#d07aff' : '#93a9c4';
-    this.infVal.textContent = `${Math.round(data.infection)}% [C PURGE]`;
+    this.infVal.textContent = `${Math.round(data.infection)}% [C CURE/PURGE]`;
+
+    // Symbiote Active Abilities Bar (slides in at Stage 2+)
+    this.symbioteBar.classList.toggle('hidden', data.infectionStage < 2);
+    if (data.infectionStage >= 2) {
+      for (let i = 0; i < this.symSlots.length; i++) {
+        const def = SYMBIOTE_ABILITIES[i];
+        const locked = data.infectionStage < def.requiredStage;
+        const cd = data.symCooldowns[i] ?? 0;
+        this.symSlots[i].classList.toggle('locked', locked);
+        this.symSlots[i].classList.toggle('on-cd', !locked && cd > 0);
+        if (!locked && cd > 0.05) {
+          this.symCdMasks[i].textContent = `${cd.toFixed(1)}s`;
+          this.symCdMasks[i].classList.remove('hidden');
+        } else {
+          this.symCdMasks[i].classList.add('hidden');
+        }
+      }
+    }
 
     this.envBarRow.classList.toggle('hidden', !data.showEnvMeter);
     if (data.showEnvMeter) {
@@ -1209,11 +1637,16 @@ export class HudManager {
     this.surgeVignette.style.opacity = data.surgeActive ? '0.85' : '0';
 
     const meta = WORLDS.find((w) => w.id === data.world);
-    if (data.world === 'haven') {
+    if (data.missionPhase === 'prologue_training') {
+      this.worldLabel.textContent = 'PROLOGUE // LAST HAVEN FIELD TRAINING';
+      this.objTitle.textContent = 'Complete Vanguard Combat Calibration';
+      this.objSub.textContent = 'Follow Commander Vance’s training checklist below';
+      this.waveTag.textContent = 'PROLOGUE';
+    } else if (data.world === 'haven') {
       this.worldLabel.textContent = 'THE LAST HAVEN // MULTIVERSE HUB';
-      this.objTitle.textContent = 'Choose Your Next Apocalypse Dimension';
-      this.objSub.textContent = 'Visit Vance, Dr. Lyra, Multiplayer Ops, Armory, or any of the 8 Portals';
-      this.waveTag.textContent = 'SANCTUARY';
+      this.objTitle.textContent = 'Prepare & Deploy Across the 8 Worlds';
+      this.objSub.textContent = 'Talk to Vance, Lyra, Rook, Mara • Craft Cures • Step into any Portal';
+      this.waveTag.textContent = data.infectionStage >= 3 ? 'QUARANTINE ALERT!' : 'SANCTUARY';
     } else if (data.world === 'realm_zero') {
       this.worldLabel.textContent = 'REALM ZERO // CREATOR UNIVERSE';
       this.objTitle.textContent =
@@ -1224,15 +1657,25 @@ export class HudManager {
           : `Stabilize Relays (${data.relaysStabilized}/${data.relaysTotal}) & battle spawned threats`;
       this.waveTag.textContent = data.missionPhase === 'creator_build' ? 'BUILD MODE' : 'PLAY TEST';
     } else {
+      const dimId = data.world as PlayableDimensionId;
+      const chObj = CHAPTER_ARRIVAL_OBJECTIVES[dimId];
       this.worldLabel.textContent = `${meta?.name ?? data.world.toUpperCase()} // ${meta?.subtitle.toUpperCase() ?? ''}`;
       if (data.missionPhase === 'impact_relays') {
-        this.objTitle.textContent = `Stabilize Fracture Relays (${data.relaysStabilized} / ${data.relaysTotal})`;
-        this.objSub.textContent = `Follow beacons, watch ${data.envLabel}, & chain Ability Combos!`;
+        this.objTitle.textContent = `${chObj?.relays ?? 'Stabilize Relays'} (${data.relaysStabilized}/${data.relaysTotal})`;
+        this.objSub.textContent = chObj?.landing ?? `Watch ${data.envLabel} & collect Lore Terminals`;
         this.waveTag.textContent = `RELAYS ${data.relaysStabilized}/${data.relaysTotal}`;
       } else if (data.missionPhase === 'impact_boss') {
-        this.objTitle.textContent = `Defeat ${data.bossName}`;
-        this.objSub.textContent = 'Use Gravity Shift → Energy Pulse (Singularity Shatter) & dodge slams!';
+        this.objTitle.textContent = chObj?.boss ?? `Defeat ${data.bossName}`;
+        this.objSub.textContent = 'Parry [X], Dodge [V], fire Rift Carbine [RMB/K] & chain Combos!';
         this.waveTag.textContent = 'BOSS ENCOUNTER';
+      } else if (data.missionPhase === 'chorus_boss') {
+        this.objTitle.textContent = 'DEFEAT THE CHORUS — HEART OF THE FRACTURE';
+        this.objSub.textContent = 'The quarantine seal broke. End the Collapse once and for all!';
+        this.waveTag.textContent = 'FINAL BOSS';
+      } else if (data.missionPhase === 'world_collapse') {
+        this.objTitle.textContent = chObj?.escape ?? 'ESCAPE THROUGH EXTRACTION PORTAL!';
+        this.objSub.textContent = 'Follow the green beacon — sprint, Phase Dash & Rift Portal out!';
+        this.waveTag.textContent = 'COLLAPSING!';
       } else {
         this.objTitle.textContent = `${meta?.name ?? 'Dimension'} Stabilized!`;
         this.objSub.textContent = 'Return to Last Haven or jump to the next Apocalypse';
@@ -1244,12 +1687,38 @@ export class HudManager {
     this.compassTarget.textContent = data.compassTargetText;
     this.scoreEl.textContent = String(Math.floor(data.score));
 
-    // Multiplayer status pill
+    // Multiplayer status pill + live match HUD banner
     if (data.mpRoomCode) {
       this.mpPill.classList.remove('hidden');
       this.mpPill.textContent = `SQUAD ${data.mpRoomCode} • ${data.mpMode.replace('_', ' ').toUpperCase()} • ${data.mpCount} ONLINE`;
+      if (data.mpMatch) {
+        const m = data.mpMatch;
+        const mins = Math.floor(Math.max(0, m.timeRemainingSec) / 60);
+        const secs = String(Math.floor(Math.max(0, m.timeRemainingSec) % 60)).padStart(2, '0');
+        let line = '';
+        if (m.winnerText) {
+          line = `${m.winnerText}`;
+        } else if (m.mode === 'symbiote_infection') {
+          line = `INFECTION ROUND ${m.round} • SURVIVORS: ${m.survivorsAlive} | INFECTED: ${m.infectedCount} • ${mins}:${secs}${m.cureCratePos ? ' • CURE CRATE DROPPED!' : ''}`;
+        } else if (m.mode === 'faction_wars') {
+          line = `FACTION WARS • VANGUARD ${m.vanguardScore} vs SYNDICATE ${m.syndicateScore} • ${mins}:${secs}`;
+        } else if (m.mode === 'fracture_arena') {
+          line = `FRACTURE ARENA PvP • FIRST TO 10 KILLS • ${mins}:${secs}`;
+        } else if (m.mode === 'survival_coop') {
+          line = `SURVIVAL CO-OP • WAVE ${m.wave} • ${data.mpCount} VANGUARDS`;
+        }
+        if (line) {
+          this.mpMatchBanner.textContent = line;
+          this.mpMatchBanner.classList.remove('hidden');
+        } else {
+          this.mpMatchBanner.classList.add('hidden');
+        }
+      } else {
+        this.mpMatchBanner.classList.add('hidden');
+      }
     } else {
       this.mpPill.classList.add('hidden');
+      this.mpMatchBanner.classList.add('hidden');
     }
 
     // Boss bar

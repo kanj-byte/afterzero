@@ -11,6 +11,24 @@ import {
   upgradeAbilityInSave,
   validateRealmZeroBlueprint,
 } from './rules';
+import {
+  LORE_LOGS,
+  SIDE_MISSIONS,
+  HAVEN_DIALOGUE,
+  PROLOGUE_BEATS,
+  PROLOGUE_TUTORIAL,
+  CHAPTER_OUTROS,
+  ENDINGS,
+} from '../story/campaignData';
+import {
+  SymbioteRuntime,
+  WEAPONS_CATALOG,
+  getWeaponStats,
+  canCraft,
+  craftItem,
+  canUnlockMutation,
+  unlockMutation,
+} from '../systems/symbioteSystem';
 
 test('computeInfectionStage maps all 4 symbiote thresholds accurately', () => {
   assert.equal(computeInfectionStage(0), 0);
@@ -106,4 +124,60 @@ test('validateRealmZeroBlueprint clamps coordinates and strips unsafe names', ()
   assert.equal(bp.pieces[0].y, 0);
   assert.equal(bp.pieces[0].scale, 3.0);
   assert.equal(escapeHtml('<img onerror=1>'), '&lt;img onerror=1&gt;');
+});
+
+test('Afterzero Chronicles campaign narrative data is complete across all 8 worlds', () => {
+  assert.ok(PROLOGUE_BEATS.length >= 7);
+  assert.equal(PROLOGUE_TUTORIAL.length, 8);
+  assert.equal(LORE_LOGS.length, 27);
+  assert.equal(SIDE_MISSIONS.length, 16);
+  assert.equal(Object.keys(CHAPTER_OUTROS).length, 8);
+  assert.equal(Object.keys(ENDINGS).length, 3);
+  for (const npc of ['vance', 'lyra', 'rook', 'mara'] as const) {
+    assert.equal(HAVEN_DIALOGUE[npc].length, 9);
+  }
+});
+
+test('SymbioteRuntime handles 4 stages, abilities, Cure Serum immunity, crafting & mutations', () => {
+  const rt = new SymbioteRuntime();
+  const s1 = rt.update(0.1, 15, [], 'fractured');
+  assert.equal(s1.stage, 1);
+  assert.equal(s1.stageTransition?.to, 1);
+
+  const s4 = rt.update(0.1, 96, [], 'symbiote');
+  assert.equal(s4.stage, 4);
+  assert.equal(s4.stageDef.isFullCreature, true);
+
+  // Cast Tendril Lash (slot 0) and Hive Roar (slot 3) at Stage 4
+  const lash = rt.castSymbioteAbility(0, 4, ['tendril_reach']);
+  assert.equal(lash.ok, true);
+  assert.ok((lash.stats?.range ?? 0) > 13);
+
+  const roar = rt.castSymbioteAbility(3, 4, ['apex_sovereign']);
+  assert.equal(roar.ok, true);
+  assert.equal(rt.isFrenzyActive(), true);
+
+  // Cure Serum cleanses and grants immunity
+  const cure = rt.applyCureSerum();
+  assert.equal(cure.newInfection, 0);
+  assert.equal(rt.isImmune(), true);
+  assert.equal(rt.filterIncomingInfection(30), 0);
+
+  // Crafting & Weapons
+  assert.equal(WEAPONS_CATALOG.length, 3);
+  const railR3 = getWeaponStats('rail_lance', 3);
+  assert.ok(railR3.totalDamage > getWeaponStats('rail_lance', 1).totalDamage);
+
+  const resources = { scrap: 40, bioSamples: 3, fractureShards: 100, biomass: 60 };
+  const inv = { cure_serum: 0, suppressor_charge: 0, med_injector: 0 };
+  assert.equal(canCraft('cure_serum', resources).ok, true);
+  const craftRes = craftItem('cure_serum', resources, inv);
+  assert.equal(craftRes.ok, true);
+  assert.equal(inv.cure_serum, 1);
+
+  const mutState = { biomass: 60, unlockedMutations: [] as Array<'chitin_plate'> };
+  assert.equal(canUnlockMutation('chitin_plate', mutState.biomass, mutState.unlockedMutations).ok, true);
+  const mutRes = unlockMutation(mutState, 'chitin_plate');
+  assert.equal(mutRes.ok, true);
+  assert.equal(mutState.biomass, 20);
 });

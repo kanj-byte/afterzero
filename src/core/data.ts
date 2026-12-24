@@ -17,9 +17,13 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   right: 'KeyD',
   jump: 'Space',
   sprint: 'ShiftLeft',
+  dodge: 'KeyV',
+  block: 'KeyX',
+  ranged: 'KeyK',
   interact: 'KeyE',
   purge: 'KeyC',
   attack: 'KeyJ',
+  suppress: 'KeyU',
 };
 
 export const SUIT_COLORS: Record<
@@ -404,12 +408,16 @@ export const EVOLUTION_PATHS: Record<
 export const ACHIEVEMENTS_CATALOG: Array<{ id: string; title: string; desc: string; shards: number }> = [
   { id: 'first_relay', title: 'Fracture Stabilizer', desc: 'Stabilize your first Fracture Relay.', shards: 50 },
   { id: 'first_combo', title: 'Reality Weaver', desc: 'Execute an Ability Combination.', shards: 75 },
+  { id: 'perfect_parry', title: 'Kinetic Counter', desc: 'Land a Perfect Parry against an enemy strike.', shards: 75 },
   { id: 'first_boss', title: 'Apocalypse Breaker', desc: 'Defeat any Dimension Boss.', shards: 150 },
+  { id: 'collapse_escape', title: 'Outrunning Oblivion', desc: 'Escape a collapsing world through the Extraction Portal.', shards: 120 },
   { id: 'apex_symbiote', title: 'Apex Conversion', desc: 'Reach Symbiote Stage 4 and survive.', shards: 100 },
+  { id: 'field_medic', title: 'Against The Chorus', desc: 'Cure or suppress an infected survivor or squadmate.', shards: 110 },
+  { id: 'lore_hunter', title: 'Truth of Day Zero', desc: 'Discover 10 Lore Data Logs across the Fracture.', shards: 140 },
   { id: 'world_hopper', title: 'Dimensional Nomad', desc: 'Stabilize 3 different Apocalypses.', shards: 250 },
   { id: 'architect_zero', title: 'Realm Zero Creator', desc: 'Build and publish a custom Realm Zero world.', shards: 100 },
   { id: 'squad_link', title: 'Quantum Link', desc: 'Join or host a live Multiplayer lobby.', shards: 100 },
-  { id: 'singularity_clear', title: 'AfterXero Ascendant', desc: 'Defeat OMEGA-ZERO in World 8: Singularity.', shards: 500 },
+  { id: 'singularity_clear', title: 'AfterZero Ascendant', desc: 'Defeat OMEGA-ZERO and THE CHORUS in World 8.', shards: 500 },
 ];
 
 export const COMMANDER_DIALOGUE: string[] = [
@@ -457,14 +465,21 @@ export const DEFAULT_REALM_ZERO_BLUEPRINT: RealmZeroBlueprint = {
 };
 
 export const DEFAULT_SAVE: SaveData = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   level: 1,
   xp: 0,
   fractureShards: 120,
+  salvageScrap: 45,
+  bioSamples: 2,
+  biomass: 30,
+  cureSerums: 1,
+  suppressorCharges: 1,
+  medInjectors: 2,
   highScore: 0,
   evolutionPath: 'fractured',
   relaysStabilizedTotal: 0,
   bossesDefeated: 0,
+  prologueCompleted: false,
   completedWorlds: [],
   unlockedWorlds: [
     'haven',
@@ -479,6 +494,16 @@ export const DEFAULT_SAVE: SaveData = {
     'realm_zero',
   ],
   abilityLevels: [1, 1, 1, 1, 1, 1, 1, 1],
+  equippedWeapon: 'rift_carbine',
+  unlockedWeapons: ['rift_carbine'],
+  weaponRanks: {
+    rift_carbine: 1,
+    plasma_scatter: 1,
+    rail_lance: 1,
+  },
+  symbioteMutations: [],
+  discoveredLore: [],
+  completedSideMissions: [],
   achievements: [],
   storyChoices: {},
   customization: {

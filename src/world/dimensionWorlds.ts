@@ -47,6 +47,30 @@ export interface LaserSweepHazard {
   angle: number;
 }
 
+export interface WorldLoreTerminal {
+  loreIndex: number; // 0..2 within this world's LORE_LOGS
+  pos: THREE.Vector3;
+  group: THREE.Group;
+  crystal: THREE.Mesh;
+  discovered: boolean;
+}
+
+export interface WorldSalvageCache {
+  id: number;
+  pos: THREE.Vector3;
+  mesh: THREE.Group;
+  collected: boolean;
+  isBio: boolean;
+}
+
+export interface WorldPurgeNode {
+  id: number;
+  pos: THREE.Vector3;
+  mesh: THREE.Mesh;
+  hp: number;
+  purged: boolean;
+}
+
 export interface DimensionWorldContext {
   worldId: PlayableDimensionId;
   atmosphere: WorldAtmosphereConfig;
@@ -60,9 +84,17 @@ export interface DimensionWorldContext {
   meteors: ActiveMeteor[];
   shockwaves: ShockwaveRing[];
   lasers: LaserSweepHazard[];
+  loreTerminals: WorldLoreTerminal[];
+  salvageCaches: WorldSalvageCache[];
+  purgeNodes: WorldPurgeNode[];
+  extractionPos: THREE.Vector3;
+  extractionActive: boolean;
+  cureCratePos: THREE.Vector3 | null;
   arenaHalfSize: number;
   craterCenter: THREE.Vector3;
   spawnPos: THREE.Vector3;
+  setExtractionActive(active: boolean): void;
+  setCureCratePos(pos: { x: number; z: number } | null): void;
   spawnMeteor(target: THREE.Vector3, radius?: number): void;
   spawnShockwave(pos: THREE.Vector3, color: number, maxRadius: number, duration?: number): void;
   update(
@@ -325,9 +357,15 @@ export function createDimensionWorld(
   const meteors: ActiveMeteor[] = [];
   const shockwaves: ShockwaveRing[] = [];
   const lasers: LaserSweepHazard[] = [];
+  const loreTerminals: WorldLoreTerminal[] = [];
+  const salvageCaches: WorldSalvageCache[] = [];
+  const purgeNodes: WorldPurgeNode[] = [];
   const arenaHalfSize = 68;
   const craterCenter = new THREE.Vector3(0, 0, 0);
   const spawnPos = new THREE.Vector3(0, 0, 44);
+  const extractionPos = new THREE.Vector3(0, 0, -54);
+  let extractionActive = false;
+  let cureCratePos: THREE.Vector3 | null = null;
   const disposables: Array<{ dispose: () => void }> = [];
 
   // Ground Plane
@@ -563,6 +601,197 @@ export function createDimensionWorld(
     disposables.push(lavaMat);
   }
 
+  // World-Specific Sky Megastructure Landmark (distinct silhouette per world!)
+  const landmarkMat = new THREE.MeshStandardMaterial({
+    color: atmosphere.accentHex,
+    emissive: atmosphere.accentHex,
+    emissiveIntensity: 0.9,
+    roughness: 0.3,
+    metalness: 0.6,
+    wireframe: worldId === 'singularity' || worldId === 'voidfall',
+  });
+  const skyLandmark = new THREE.Group();
+  if (worldId === 'impact' || worldId === 'voidfall') {
+    const brokenRing = new THREE.Mesh(new THREE.TorusGeometry(48, 1.8, 8, 36, Math.PI * 1.35), landmarkMat);
+    brokenRing.position.set(0, 42, -25);
+    brokenRing.rotation.set(0.55, 0.3, 0.4);
+    skyLandmark.add(brokenRing);
+  } else if (worldId === 'whiteout') {
+    const iceArch = new THREE.Mesh(new THREE.TorusGeometry(36, 2.2, 6, 20, Math.PI), landmarkMat);
+    iceArch.position.set(0, 2, -52);
+    skyLandmark.add(iceArch);
+  } else if (worldId === 'inferno') {
+    const calderaCone = new THREE.Mesh(new THREE.ConeGeometry(28, 36, 7, 1, true), landmarkMat);
+    calderaCone.position.set(0, 18, -76);
+    skyLandmark.add(calderaCone);
+  } else if (worldId === 'drowning') {
+    for (let j = 0; j < 4; j++) {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(5.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), landmarkMat);
+      dome.position.set((j - 1.5) * 26, 28 + (j % 2) * 6, -34);
+      skyLandmark.add(dome);
+    }
+  } else if (worldId === 'extinction') {
+    for (let j = 0; j < 3; j++) {
+      const tendril = new THREE.Mesh(new THREE.TorusGeometry(26 + j * 8, 0.9, 6, 22, Math.PI * 0.85), landmarkMat);
+      tendril.position.set((j - 1) * 24, 6, -46);
+      tendril.rotation.z = j * 0.3 - 0.3;
+      skyLandmark.add(tendril);
+    }
+  } else if (worldId === 'warfront') {
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(44, 9, 14), bldMat);
+    hull.position.set(-18, 22, -68);
+    hull.rotation.set(0.18, 0.35, -0.24);
+    skyLandmark.add(hull);
+  } else if (worldId === 'singularity') {
+    const hyper = new THREE.Mesh(new THREE.OctahedronGeometry(14, 0), landmarkMat);
+    hyper.position.set(0, 38, -28);
+    skyLandmark.add(hyper);
+  }
+  group.add(skyLandmark);
+  disposables.push(landmarkMat);
+
+  // 3 Lore Data Terminals (environmental storytelling & campaign revelations)
+  const loreCoords = [
+    new THREE.Vector3(-26, 0, 10),
+    new THREE.Vector3(26, 0, 8),
+    new THREE.Vector3(0, 0, -28),
+  ];
+  const lorePedMat = new THREE.MeshStandardMaterial({ color: 0x152232, metalness: 0.75, roughness: 0.3 });
+  const loreCrysGeo = new THREE.OctahedronGeometry(0.48, 0);
+  loreCoords.forEach((lpos, idx) => {
+    const lg = new THREE.Group();
+    lg.position.copy(lpos);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 1.1, 8), lorePedMat);
+    base.position.y = 0.55;
+    const crysMat = new THREE.MeshStandardMaterial({
+      color: 0x2de2ff,
+      emissive: 0x2de2ff,
+      emissiveIntensity: 2.1,
+      roughness: 0.15,
+    });
+    const crystal = new THREE.Mesh(loreCrysGeo, crysMat);
+    crystal.position.y = 1.75;
+    lg.add(base, crystal);
+    group.add(lg);
+    loreTerminals.push({ loreIndex: idx, pos: lpos, group: lg, crystal, discovered: false });
+    disposables.push(crysMat);
+  });
+  disposables.push(lorePedMat, loreCrysGeo);
+
+  // 4 Salvage & Bio-Sample Resource Caches
+  const cacheCoords = [
+    { pos: new THREE.Vector3(-38, 0, 18), isBio: false },
+    { pos: new THREE.Vector3(38, 0, 16), isBio: true },
+    { pos: new THREE.Vector3(-34, 0, -40), isBio: true },
+    { pos: new THREE.Vector3(34, 0, -38), isBio: false },
+  ];
+  const scrapMat = new THREE.MeshStandardMaterial({
+    color: 0xffa834,
+    emissive: 0xff8a2b,
+    emissiveIntensity: 1.4,
+    metalness: 0.6,
+    roughness: 0.25,
+  });
+  const bioMat = new THREE.MeshStandardMaterial({
+    color: 0x32f59b,
+    emissive: 0x32f59b,
+    emissiveIntensity: 1.5,
+    roughness: 0.2,
+  });
+  cacheCoords.forEach((c, idx) => {
+    const cg = new THREE.Group();
+    cg.position.copy(c.pos);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.78, 1.1), c.isBio ? bioMat : scrapMat);
+    box.position.y = 0.48;
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.15, 16),
+      new THREE.MeshBasicMaterial({
+        color: c.isBio ? 0x32f59b : 0xffa834,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.7,
+      })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.06;
+    cg.add(box, halo);
+    group.add(cg);
+    salvageCaches.push({ id: idx + 1, pos: c.pos, mesh: cg, collected: false, isBio: c.isBio });
+  });
+  disposables.push(scrapMat, bioMat);
+
+  // 3 Destructible Spore / Rift Purge Nodes (for 'purge' side missions)
+  const purgeCoords = [
+    new THREE.Vector3(-16, 0, -14),
+    new THREE.Vector3(16, 0, -12),
+    new THREE.Vector3(0, 0, 16),
+  ];
+  const purgeGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  purgeCoords.forEach((pp, idx) => {
+    const pMat = new THREE.MeshStandardMaterial({
+      color: 0x540a28,
+      emissive: 0xff2e5b,
+      emissiveIntensity: 1.9,
+      roughness: 0.3,
+    });
+    const pm = new THREE.Mesh(purgeGeo, pMat);
+    pm.position.set(pp.x, 1.15, pp.z);
+    group.add(pm);
+    purgeNodes.push({ id: idx + 1, pos: pp, mesh: pm, hp: 55, purged: false });
+    disposables.push(pMat);
+  });
+  disposables.push(purgeGeo);
+
+  // Emergency Extraction Portal (hidden until World Collapse Escape Sequence triggers!)
+  const extractionGroup = new THREE.Group();
+  extractionGroup.position.copy(extractionPos);
+  const extModel = cloneModel(assets.models.worldPortal);
+  extModel.scale.setScalar(1.25);
+  extractionGroup.add(extModel);
+  const extDiscMat = new THREE.MeshBasicMaterial({
+    color: 0x32f59b,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const extDisc = new THREE.Mesh(new THREE.CircleGeometry(2.4, 28), extDiscMat);
+  extDisc.position.y = 3.5;
+  const extBeacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 1.5, 42, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x32f59b,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  extBeacon.position.y = 21;
+  extractionGroup.add(extDisc, extBeacon);
+  extractionGroup.visible = false;
+  group.add(extractionGroup);
+  disposables.push(extDiscMat);
+
+  // Multiplayer Symbiote Cure Crate (visible during Symbiote Infection rounds)
+  const cureCrateGroup = new THREE.Group();
+  const cureBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 1.4), bioMat);
+  cureBox.position.y = 0.6;
+  const cureBeacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.7, 22, 10, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x32f59b,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  cureBeacon.position.y = 11;
+  cureCrateGroup.add(cureBox, cureBeacon);
+  cureCrateGroup.visible = false;
+  group.add(cureCrateGroup);
+
   // 3 Fracture Stabilizer Relays
   const relayNames: Record<PlayableDimensionId, [string, string, string]> = {
     impact: ['WEST OVERPASS RELAY', 'NORTH CRATER RELAY', 'EAST PLAZA RELAY'],
@@ -761,12 +990,65 @@ export function createDimensionWorld(
     meteors,
     shockwaves,
     lasers,
+    loreTerminals,
+    salvageCaches,
+    purgeNodes,
+    extractionPos,
+    get extractionActive() {
+      return extractionActive;
+    },
+    get cureCratePos() {
+      return cureCratePos;
+    },
     arenaHalfSize,
     craterCenter,
     spawnPos,
+    setExtractionActive(active: boolean) {
+      extractionActive = active;
+      extractionGroup.visible = active;
+    },
+    setCureCratePos(pos: { x: number; z: number } | null) {
+      if (pos) {
+        cureCratePos = new THREE.Vector3(pos.x, 0, pos.z);
+        cureCrateGroup.position.set(pos.x, 0, pos.z);
+        cureCrateGroup.visible = true;
+      } else {
+        cureCratePos = null;
+        cureCrateGroup.visible = false;
+      }
+    },
     spawnMeteor,
     spawnShockwave,
     update(dt, elapsed, timeSlowPos, onMeteorImpact) {
+      skyLandmark.rotation.y += dt * (worldId === 'singularity' || worldId === 'voidfall' ? 0.12 : 0.02);
+
+      for (const lt of loreTerminals) {
+        lt.crystal.rotation.y += dt * 1.8;
+        lt.crystal.position.y = 1.75 + Math.sin(elapsed * 2.5 + lt.loreIndex) * 0.16;
+        if (lt.discovered) {
+          (lt.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25;
+        }
+      }
+      for (const sc of salvageCaches) {
+        if (!sc.collected) {
+          sc.mesh.children[0].rotation.y += dt * 1.4;
+          sc.mesh.children[0].position.y = 0.55 + Math.sin(elapsed * 3 + sc.id) * 0.12;
+        }
+      }
+      for (const pn of purgeNodes) {
+        if (!pn.purged) {
+          const pulse = 1 + Math.sin(elapsed * 4.5 + pn.id) * 0.1;
+          pn.mesh.scale.setScalar(pulse);
+          pn.mesh.rotation.y += dt * 0.8;
+        }
+      }
+      if (extractionActive) {
+        extDisc.rotation.z += dt * 2.8;
+      }
+      if (cureCrateGroup.visible) {
+        cureBox.rotation.y += dt * 1.8;
+      }
+
       for (const r of relays) {
         const speed = r.stabilized ? 2.4 : 0.75 + r.progress * 1.4;
         if (r.ringOuter) r.ringOuter.rotation.z += dt * speed;

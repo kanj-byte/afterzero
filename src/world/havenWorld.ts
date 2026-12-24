@@ -19,6 +19,27 @@ export interface HavenPortalNode {
   beacon: THREE.Mesh;
 }
 
+export interface HavenLoreNode {
+  loreIndex: number; // 0..2 for 'haven'
+  pos: THREE.Vector3;
+  crystal: THREE.Mesh;
+  discovered: boolean;
+}
+
+export interface HavenSurvivorNpc {
+  group: THREE.Group;
+  model: THREE.Group;
+  center: THREE.Vector3;
+  radius: number;
+  angle: number;
+  speed: number;
+  walkPhase: number;
+  legL: THREE.Object3D | null;
+  legR: THREE.Object3D | null;
+  armL: THREE.Object3D | null;
+  armR: THREE.Object3D | null;
+}
+
 export interface HavenWorldContext {
   group: THREE.Group;
   obstacles: ObstacleCylinder[];
@@ -27,12 +48,18 @@ export interface HavenWorldContext {
   portals: HavenPortalNode[];
   commanderPos: THREE.Vector3;
   lyraPos: THREE.Vector3;
+  rookPos: THREE.Vector3;
+  maraPos: THREE.Vector3;
   mpTerminalPos: THREE.Vector3;
   armoryPos: THREE.Vector3;
   purifierPos: THREE.Vector3;
+  trainingDummyPos: THREE.Vector3;
+  loreTerminals: HavenLoreNode[];
+  survivors: HavenSurvivorNpc[];
   arenaRadius: number;
   setCompletedWorlds(count: number): void;
-  update(dt: number, elapsed: number): void;
+  flashTrainingDummy(): void;
+  update(dt: number, elapsed: number, playerPos?: THREE.Vector3, playerInfectedStage?: number): void;
 }
 
 function makePortalVortexMaterial(accentHex: string): THREE.ShaderMaterial {
@@ -263,8 +290,15 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
   group.add(mpGroup);
   obstacles.push({ x: mpTerminalPos.x, z: mpTerminalPos.z, radius: 1.9, height: 3.6 });
 
-  // Armory & Customization Station at (11, 0, 18)
+  // Armory, Crafting & Quartermaster Rook at (11, 0, 18)
   const armoryPos = new THREE.Vector3(11, 0, 18);
+  const rookPos = new THREE.Vector3(13.4, 0, 16.5);
+  const rookNpc = cloneModel(assets.models.npcCommander);
+  rookNpc.position.copy(rookPos);
+  rookNpc.rotation.y = -Math.PI * 0.65;
+  group.add(rookNpc);
+  obstacles.push({ x: rookPos.x, z: rookPos.z, radius: 0.7, height: 2.0 });
+
   const armoryGroup = new THREE.Group();
   armoryGroup.position.copy(armoryPos);
   const armPad = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.0, 0.35, 16), hqBaseMat);
@@ -276,6 +310,113 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
   armFrame.position.y = 0.4;
   armoryGroup.add(armPad, armFrame);
   group.add(armoryGroup);
+
+  // Scout Mara Okafor at (-11, 0, 18) — transitions to Mara's Memorial Shrine once Ch.7+ cleared!
+  const maraPos = new THREE.Vector3(-11, 0, 18);
+  const maraNpc = cloneModel(assets.models.player);
+  maraNpc.position.copy(maraPos);
+  maraNpc.rotation.y = Math.PI * 0.28;
+  group.add(maraNpc);
+
+  const maraMemorial = new THREE.Group();
+  maraMemorial.position.copy(maraPos);
+  const memBase = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 0.65, 8), hqBaseMat);
+  memBase.position.y = 0.32;
+  const memStele = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 2.4, 0.28),
+    new THREE.MeshStandardMaterial({
+      color: 0x20354a,
+      emissive: 0x2de2ff,
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    })
+  );
+  memStele.position.y = 1.65;
+  const memFlame = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffd24c, emissive: 0xffa834, emissiveIntensity: 2.4 })
+  );
+  memFlame.position.y = 3.2;
+  maraMemorial.add(memBase, memStele, memFlame);
+  maraMemorial.visible = false;
+  group.add(maraMemorial);
+  obstacles.push({ x: maraPos.x, z: maraPos.z, radius: 0.85, height: 2.6 });
+
+  // 3 Haven Lore Data Terminals (world: 'haven')
+  const loreTerminals: HavenLoreNode[] = [];
+  const havenLoreCoords = [
+    new THREE.Vector3(-7.5, 0, -4.5),
+    new THREE.Vector3(-21, 0, 5.5),
+    new THREE.Vector3(7.5, 0, 7.5),
+  ];
+  const loreCrysGeo = new THREE.OctahedronGeometry(0.38, 0);
+  havenLoreCoords.forEach((lp, idx) => {
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 0.95, 8), hqBaseMat);
+    ped.position.set(lp.x, 0.48, lp.z);
+    const cMat = new THREE.MeshStandardMaterial({
+      color: 0x2de2ff,
+      emissive: 0x2de2ff,
+      emissiveIntensity: 2.0,
+      roughness: 0.15,
+    });
+    const crys = new THREE.Mesh(loreCrysGeo, cMat);
+    crys.position.set(lp.x, 1.55, lp.z);
+    group.add(ped, crys);
+    loreTerminals.push({ loreIndex: idx, pos: lp, crystal: crys, discovered: false });
+  });
+
+  // Combat Training Holo-Dummy in Training Zone (16, 0, -7)
+  const trainingDummyPos = new THREE.Vector3(16, 0, -7);
+  const dummyMat = new THREE.MeshStandardMaterial({
+    color: 0xff8a2b,
+    emissive: 0xff6b2e,
+    emissiveIntensity: 1.35,
+    roughness: 0.25,
+  });
+  const trainingDummy = new THREE.Group();
+  trainingDummy.position.copy(trainingDummyPos);
+  const dBase = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.0, 0.3, 12), hqBaseMat);
+  dBase.position.y = 0.15;
+  const dBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.75, 10), dummyMat);
+  dBody.position.y = 1.25;
+  const dHead = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), dummyMat);
+  dHead.position.y = 2.45;
+  trainingDummy.add(dBase, dBody, dHead);
+  group.add(trainingDummy);
+  obstacles.push({ x: trainingDummyPos.x, z: trainingDummyPos.z, radius: 0.85, height: 2.6 });
+  let dummyFlashTimer = 0;
+
+  // 6 Ambient Strolling Haven Survivors (gives Last Haven living settlement atmosphere!)
+  const survivors: HavenSurvivorNpc[] = [];
+  const survivorRoutes = [
+    { cx: 0, cz: 0, r: 12.5, speed: 0.22, start: 0.2 },
+    { cx: 0, cz: 0, r: 15.0, speed: -0.18, start: 2.1 },
+    { cx: -10, cz: 6, r: 5.5, speed: 0.3, start: 1.0 },
+    { cx: 10, cz: 6, r: 5.8, speed: -0.27, start: 3.4 },
+    { cx: 0, cz: 20, r: 7.2, speed: 0.24, start: 4.5 },
+    { cx: 0, cz: -14, r: 9.0, speed: -0.2, start: 5.3 },
+  ];
+  survivorRoutes.forEach((rt, idx) => {
+    const sg = new THREE.Group();
+    const sm = cloneModel(idx % 2 === 0 ? assets.models.player : assets.models.npcCommander);
+    sm.scale.setScalar(0.94);
+    sg.add(sm);
+    sg.position.set(rt.cx + Math.cos(rt.start) * rt.r, 0, rt.cz + Math.sin(rt.start) * rt.r);
+    group.add(sg);
+    survivors.push({
+      group: sg,
+      model: sm,
+      center: new THREE.Vector3(rt.cx, 0, rt.cz),
+      radius: rt.r,
+      angle: rt.start,
+      speed: rt.speed,
+      walkPhase: idx * 1.4,
+      legL: sm.getObjectByName('LegL') ?? null,
+      legR: sm.getObjectByName('LegR') ?? null,
+      armL: sm.getObjectByName('ArmL') ?? null,
+      armR: sm.getObjectByName('ArmR') ?? null,
+    });
+  });
 
   // Bio-Purifier Med-Station at (0, 0, 13)
   const purifierPos = new THREE.Vector3(0, 0, 13);
@@ -391,9 +532,14 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
     portals,
     commanderPos,
     lyraPos,
+    rookPos,
+    maraPos,
     mpTerminalPos,
     armoryPos,
     purifierPos,
+    trainingDummyPos,
+    loreTerminals,
+    survivors,
     arenaRadius,
     setCompletedWorlds(count: number) {
       completedCount = count;
@@ -401,8 +547,15 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
         const mat = sh.material as THREE.MeshStandardMaterial;
         mat.emissiveIntensity = i < count ? 2.4 : 0.35;
       });
+      // Story consequence: after Ch.7 Warfront sacrifice, Mara's Memorial replaces her in Last Haven
+      const maraFallen = count >= 7;
+      maraNpc.visible = !maraFallen;
+      maraMemorial.visible = maraFallen;
     },
-    update(dt: number, elapsed: number) {
+    flashTrainingDummy() {
+      dummyFlashTimer = 0.24;
+    },
+    update(dt: number, elapsed: number, playerPos?: THREE.Vector3, playerInfectedStage = 0) {
       for (const p of portals) {
         p.vortexMat.uniforms.uTime.value = elapsed;
         if (p.ring) p.ring.rotation.y += dt * 0.9;
@@ -419,6 +572,51 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
         sh.position.set(Math.cos(a) * 6.2, 6.2 + Math.sin(elapsed * 2 + i) * 0.45, Math.sin(a) * 6.2);
         sh.rotation.y += dt * 1.4;
       });
+
+      for (const lt of loreTerminals) {
+        lt.crystal.rotation.y += dt * 1.7;
+        lt.crystal.position.y = 1.55 + Math.sin(elapsed * 2.4 + lt.loreIndex) * 0.14;
+        if (lt.discovered) {
+          (lt.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25;
+        }
+      }
+
+      if (dummyFlashTimer > 0) {
+        dummyFlashTimer = Math.max(0, dummyFlashTimer - dt);
+        const s = 1 + (dummyFlashTimer / 0.24) * 0.16;
+        trainingDummy.scale.set(s, s, s);
+        dummyMat.emissive.setHex(0xffd24c);
+      } else {
+        trainingDummy.scale.set(1, 1, 1);
+        dummyMat.emissive.setHex(0xff6b2e);
+      }
+
+      if (maraMemorial.visible) {
+        memFlame.rotation.y += dt * 1.8;
+        memFlame.position.y = 3.2 + Math.sin(elapsed * 2.5) * 0.12;
+      }
+
+      // Animate strolling Haven survivors — flee/recoil if player enters Stage 3+ Infected!
+      for (const sv of survivors) {
+        let fleeMult = 1.0;
+        if (playerPos && playerInfectedStage >= 3) {
+          const d = sv.group.position.distanceTo(playerPos);
+          if (d < 9.5) fleeMult = 2.6;
+        }
+        sv.angle += dt * sv.speed * fleeMult;
+        const nx = sv.center.x + Math.cos(sv.angle) * sv.radius;
+        const nz = sv.center.z + Math.sin(sv.angle) * sv.radius;
+        const dx = nx - sv.group.position.x;
+        const dz = nz - sv.group.position.z;
+        sv.group.position.set(nx, 0, nz);
+        sv.model.rotation.y = Math.atan2(dx, dz);
+        sv.walkPhase += dt * (4.5 * fleeMult);
+        const sw = Math.sin(sv.walkPhase) * 0.5;
+        if (sv.legL) sv.legL.rotation.x = sw;
+        if (sv.legR) sv.legR.rotation.x = -sw;
+        if (sv.armL) sv.armL.rotation.x = -sw * 0.7;
+        if (sv.armR) sv.armR.rotation.x = sw * 0.7;
+      }
 
       hqHolo.rotation.y += dt * 1.1;
       hqHolo.position.y = 1.75 + Math.sin(elapsed * 2.4) * 0.14;

@@ -17,25 +17,47 @@ interface ParticleSlot {
   b: number;
 }
 
+interface TransientBeam {
+  mesh: THREE.Mesh;
+  ttl: number;
+  maxTtl: number;
+}
+
+interface TransientCluster {
+  group: THREE.Group;
+  ttl: number;
+  maxTtl: number;
+  targetY: number;
+}
+
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
+const _up = new THREE.Vector3(0, 1, 0);
+const _beamDir = new THREE.Vector3();
+const _beamMid = new THREE.Vector3();
 
 /**
- * Zero-GC pooled 3D particle & atmospheric weather VFX engine using InstancedMesh.
+ * Zero-GC pooled 3D particle, atmospheric weather, beam tracer, and eruption VFX engine.
  */
 export class VfxSystem {
   public readonly group = new THREE.Group();
-  private readonly maxBurst = 160;
+  private readonly maxBurst = 260;
   private burstPool: ParticleSlot[] = [];
   private burstCursor = 0;
   private burstMesh: THREE.InstancedMesh;
 
-  private readonly maxWeather = 180;
+  private readonly maxWeather = 280;
   private weatherPositions: Float32Array;
   private weatherSpeeds: Float32Array;
   private weatherPoints: THREE.Points;
   private weatherMat: THREE.PointsMaterial;
   private weatherMode: 'none' | 'snow' | 'embers' | 'bubbles' | 'cosmic' | 'spores' | 'data' = 'none';
+
+  private beams: TransientBeam[] = [];
+  private clusters: TransientCluster[] = [];
+  private beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+  private spikeGeo = new THREE.ConeGeometry(0.45, 1, 5);
+  private pillarGeo = new THREE.CylinderGeometry(0.75, 1.0, 1, 12, 1, true);
 
   constructor() {
     this.group.name = 'VfxSystemGroup';
@@ -175,7 +197,158 @@ export class VfxSystem {
     }
   }
 
+  public emitBeam(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    hexColor: number,
+    radius = 0.08,
+    duration = 0.16
+  ): void {
+    _beamDir.subVectors(end, start);
+    const len = _beamDir.length();
+    if (len < 0.05) return;
+    _beamMid.addVectors(start, end).multiplyScalar(0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color: hexColor,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.beamGeo, mat);
+    mesh.position.copy(_beamMid);
+    mesh.scale.set(radius, len, radius);
+    mesh.quaternion.setFromUnitVectors(_up, _beamDir.normalize());
+    this.group.add(mesh);
+    this.beams.push({ mesh, ttl: duration, maxTtl: duration });
+    if (this.beams.length > 36) {
+      const old = this.beams.shift()!;
+      this.group.remove(old.mesh);
+      (old.mesh.material as THREE.Material).dispose();
+    }
+  }
+
+  public emitSpikeRing(
+    center: THREE.Vector3,
+    radius: number,
+    hexColor: number,
+    count = 12,
+    height = 2.8,
+    duration = 0.85
+  ): void {
+    const grp = new THREE.Group();
+    grp.position.set(center.x, center.y - height * 0.45, center.z);
+    const mat = new THREE.MeshStandardMaterial({
+      color: hexColor,
+      emissive: hexColor,
+      emissiveIntensity: 1.6,
+      transparent: true,
+      opacity: 0.92,
+      roughness: 0.25,
+    });
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const spike = new THREE.Mesh(this.spikeGeo, mat);
+      spike.scale.set(1.0 + (i % 2) * 0.3, height * (0.8 + (i % 3) * 0.18), 1.0);
+      spike.position.set(Math.cos(a) * radius, height * 0.5, Math.sin(a) * radius);
+      spike.rotation.z = -Math.cos(a) * 0.22;
+      spike.rotation.x = Math.sin(a) * 0.22;
+      grp.add(spike);
+    }
+    this.group.add(grp);
+    this.clusters.push({ group: grp, ttl: duration, maxTtl: duration, targetY: center.y });
+    if (this.clusters.length > 16) {
+      const old = this.clusters.shift()!;
+      this.disposeCluster(old.group);
+    }
+  }
+
+  public emitPillar(
+    pos: THREE.Vector3,
+    radius: number,
+    height: number,
+    hexColor: number,
+    duration = 0.9
+  ): void {
+    const grp = new THREE.Group();
+    grp.position.set(pos.x, pos.y, pos.z);
+    const mat = new THREE.MeshBasicMaterial({
+      color: hexColor,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const cyl = new THREE.Mesh(this.pillarGeo, mat);
+    cyl.scale.set(radius, height, radius);
+    cyl.position.y = height * 0.5;
+    grp.add(cyl);
+    this.group.add(grp);
+    this.clusters.push({ group: grp, ttl: duration, maxTtl: duration, targetY: pos.y });
+    if (this.clusters.length > 16) {
+      const old = this.clusters.shift()!;
+      this.disposeCluster(old.group);
+    }
+  }
+
+  private disposeCluster(grp: THREE.Group): void {
+    this.group.remove(grp);
+    const disposed = new Set<THREE.Material>();
+    grp.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.Material && !disposed.has(obj.material)) {
+        disposed.add(obj.material);
+        obj.material.dispose();
+      }
+    });
+  }
+
+  public clearTransient(): void {
+    for (const b of this.beams) {
+      this.group.remove(b.mesh);
+      (b.mesh.material as THREE.Material).dispose();
+    }
+    this.beams = [];
+    for (const c of this.clusters) {
+      this.disposeCluster(c.group);
+    }
+    this.clusters = [];
+  }
+
   public update(dt: number, anchorPos: THREE.Vector3, elapsed: number): void {
+    // Update transient beams
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.ttl -= dt;
+      if (b.ttl <= 0) {
+        this.group.remove(b.mesh);
+        (b.mesh.material as THREE.Material).dispose();
+        this.beams.splice(i, 1);
+      } else {
+        const frac = b.ttl / b.maxTtl;
+        (b.mesh.material as THREE.MeshBasicMaterial).opacity = frac * 0.92;
+      }
+    }
+
+    // Update transient spike rings & pillars
+    for (let i = this.clusters.length - 1; i >= 0; i--) {
+      const c = this.clusters[i];
+      c.ttl -= dt;
+      if (c.ttl <= 0) {
+        this.disposeCluster(c.group);
+        this.clusters.splice(i, 1);
+      } else {
+        const frac = c.ttl / c.maxTtl;
+        c.group.position.y = THREE.MathUtils.lerp(c.group.position.y, c.targetY, Math.min(1, dt * 16));
+        if (frac < 0.35) {
+          c.group.traverse((obj) => {
+            if (obj instanceof THREE.Mesh && 'opacity' in obj.material) {
+              (obj.material as THREE.MeshBasicMaterial).opacity = (frac / 0.35) * 0.85;
+            }
+          });
+        }
+      }
+    }
+
     // Update burst instances
     let anyDirty = false;
     for (let i = 0; i < this.maxBurst; i++) {

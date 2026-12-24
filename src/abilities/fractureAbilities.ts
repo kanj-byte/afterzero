@@ -132,9 +132,9 @@ export class FractureAbilitySystem {
         if (enemies) {
           for (const e of enemies.enemies) {
             if (!e.dead && e.pos.distanceTo(fieldCenter) < radius) {
-              e.liftedTimer = e.kind === 'behemoth' ? 1.5 : 2.6;
-              const killed = enemies.damageEnemy(e, 24 * dmgMult);
-              if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+              e.liftedTimer = e.kind === 'behemoth' || e.kind === 'chorus' ? 1.5 : 2.6;
+              const res = enemies.damageEnemy(e, 24 * dmgMult, undefined, 0, 32);
+              if (res.killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
@@ -223,8 +223,8 @@ export class FractureAbilitySystem {
             if (dist < radius) {
               const dir = dist > 0.05 ? delta.normalize() : fwd;
               const baseDmg = e.liftedTimer > 0 ? 55 : 34;
-              const killed = enemies.damageEnemy(e, baseDmg * dmgMult, dir, 18);
-              if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+              const res = enemies.damageEnemy(e, baseDmg * dmgMult, dir, 18, 28);
+              if (res.killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
@@ -241,8 +241,8 @@ export class FractureAbilitySystem {
           if (enemies) {
             for (const e of enemies.enemies) {
               if (!e.dead && e.pos.distanceTo(ep) < 12) {
-                const killed = enemies.damageEnemy(e, 48 * powerMult, fwd, 14);
-                if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+                const res = enemies.damageEnemy(e, 48 * powerMult, fwd, 14, 24);
+                if (res.killed) callbacks.onEnemyKilled(e.kind, e.pos);
               }
             }
           }
@@ -303,8 +303,8 @@ export class FractureAbilitySystem {
             if (e.dead) continue;
             const mid = startPos.clone().lerp(player.pos, 0.5);
             if (e.pos.distanceTo(mid) < 6.8) {
-              const killed = enemies.damageEnemy(e, 28 * dmgMult, fwd, 10);
-              if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+              const res = enemies.damageEnemy(e, 28 * dmgMult, fwd, 10, 18);
+              if (res.killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
@@ -375,8 +375,8 @@ export class FractureAbilitySystem {
         if (isApex && enemies) {
           for (const e of enemies.enemies) {
             if (!e.dead && e.pos.distanceTo(player.pos) < 15) {
-              const killed = enemies.damageEnemy(e, 65 * powerMult, e.pos.clone().sub(player.pos).normalize(), 16);
-              if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+              const res = enemies.damageEnemy(e, 65 * powerMult, e.pos.clone().sub(player.pos).normalize(), 16, 40);
+              if (res.killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
@@ -515,16 +515,17 @@ export class FractureAbilitySystem {
         for (const e of enemies.enemies) {
           if (e.dead) continue;
           const dist = Math.hypot(d.mesh.position.x - e.pos.x, d.mesh.position.z - e.pos.z);
-          if (dist < e.radius + d.radius + 0.5 && d.mesh.position.y < (e.kind === 'behemoth' ? 7 : 3)) {
-            const killed = enemies.damageEnemy(
+          if (dist < e.radius + d.radius + 0.5 && d.mesh.position.y < (e.kind === 'behemoth' || e.kind === 'chorus' ? 7 : 3)) {
+            const res = enemies.damageEnemy(
               e,
-              e.kind === 'behemoth' ? 72 : 52,
+              e.kind === 'behemoth' || e.kind === 'chorus' ? 72 : 52,
               d.vel.clone().normalize(),
-              12
+              12,
+              34
             );
             d.vel.multiplyScalar(-0.35);
             d.thrownByPlayer = false;
-            if (killed) onEnemyKilled(e.kind, e.pos);
+            if (res.killed) onEnemyKilled(e.kind, e.pos);
             break;
           }
         }

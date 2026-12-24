@@ -25,14 +25,27 @@ export type EvolutionPath = 'human' | 'fractured' | 'symbiote';
 export type ScreenState = 'title' | 'playing' | 'paused' | 'gameover' | 'cutscene';
 
 export type MissionPhase =
+  | 'prologue_training'
   | 'haven_explore'
   | 'impact_relays'
   | 'impact_boss'
+  | 'chorus_boss'
+  | 'world_collapse'
   | 'impact_victory'
   | 'creator_build'
   | 'creator_play';
 
 export type InfectionStage = 0 | 1 | 2 | 3 | 4;
+
+export type WeaponId = 'rift_carbine' | 'plasma_scatter' | 'rail_lance';
+
+export type SymbioteMutationId =
+  | 'chitin_plate'
+  | 'parasitic_siphon'
+  | 'tendril_reach'
+  | 'mental_anchor'
+  | 'contagion_vector'
+  | 'apex_sovereign';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
@@ -55,9 +68,13 @@ export interface KeyBindings {
   right: string;
   jump: string;
   sprint: string;
+  dodge: string;
+  block: string;
+  ranged: string;
   interact: string;
   purge: string;
   attack: string;
+  suppress: string;
 }
 
 export interface WorldMeta {
@@ -120,13 +137,26 @@ export interface SaveData {
   level: number;
   xp: number;
   fractureShards: number;
+  salvageScrap: number;
+  bioSamples: number;
+  biomass: number;
+  cureSerums: number;
+  suppressorCharges: number;
+  medInjectors: number;
   highScore: number;
   evolutionPath: EvolutionPath;
   relaysStabilizedTotal: number;
   bossesDefeated: number;
+  prologueCompleted: boolean;
   completedWorlds: PlayableDimensionId[];
   unlockedWorlds: WorldId[];
   abilityLevels: number[]; // length 8, values 1..3
+  equippedWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  weaponRanks: Record<WeaponId, number>;
+  symbioteMutations: SymbioteMutationId[];
+  discoveredLore: string[];
+  completedSideMissions: string[];
   achievements: string[];
   storyChoices: Record<string, EvolutionPath>;
   customization: PlayerCustomization;
@@ -199,9 +229,43 @@ export interface RemotePlayerState {
   infectionStage: InfectionStage;
   world: WorldId;
   kills: number;
+  deaths?: number;
   score: number;
+  downed?: boolean;
+  dodging?: boolean;
+  blocking?: boolean;
+  ready?: boolean;
   lastAbilitySlot?: number;
   lastAbilityTime?: number;
+}
+
+export interface NetworkEnemySnapshot {
+  id: number;
+  kind: string;
+  variant?: string;
+  bossName?: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  staggered?: boolean;
+  phase2?: boolean;
+}
+
+export interface MultiplayerMatchState {
+  mode: MultiplayerMode;
+  status: 'lobby' | 'active' | 'ended';
+  wave: number;
+  round: number;
+  timeRemainingSec: number;
+  vanguardScore: number;
+  syndicateScore: number;
+  survivorsAlive: number;
+  infectedCount: number;
+  winnerText?: string;
+  cureCratePos?: { x: number; z: number } | null;
 }
 
 export interface RoomSummary {

@@ -1,8 +1,26 @@
 import * as THREE from 'three';
 import { cloneModel, type LoadedAssets } from '../core/assets.js';
+import type { NetworkEnemySnapshot, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from '../world/havenWorld.js';
 
-export type EnemyKind = 'stalker' | 'brute' | 'spitter' | 'sentinel' | 'behemoth';
+export type EnemyKind =
+  | 'stalker'
+  | 'brute'
+  | 'spitter'
+  | 'sentinel'
+  | 'infected_survivor'
+  | 'behemoth'
+  | 'chorus';
+
+export type EnemyVariant =
+  | 'standard'
+  | 'frost_wraith'
+  | 'magma_hound'
+  | 'abyss_leech'
+  | 'void_phantom'
+  | 'apex_raptor'
+  | 'war_mech'
+  | 'swarm_drone';
 
 export interface SymbiotePool {
   mesh: THREE.Mesh;
@@ -17,30 +35,64 @@ export interface EnemyProjectile {
   vel: THREE.Vector3;
   damage: number;
   infection: number;
+  oxygenDrain: number;
   ttl: number;
+}
+
+export interface BossCallbacks {
+  onPlayerHit: (damage: number, infection: number, heavy: boolean, oxygenDrain?: number) => void;
+  onBossSlam: (pos: THREE.Vector3, radius: number, color?: number) => void;
+  onBossPhase2: (bossPos: THREE.Vector3, label?: string) => void;
+  onEnemyRoar: (isBoss: boolean) => void;
+  onBossSignature?: (event: {
+    type:
+      | 'ice_spikes'
+      | 'lava_pillars'
+      | 'whirlpool'
+      | 'gravity_reverse'
+      | 'brood_spawn'
+      | 'artillery'
+      | 'meteor_call'
+      | 'chorus_rift';
+    pos: THREE.Vector3;
+    targetPos: THREE.Vector3;
+    color: number;
+  }) => void;
 }
 
 export interface EnemyUnit {
   id: number;
   kind: EnemyKind;
+  variant: EnemyVariant;
   bossName?: string;
+  bossWorldId?: PlayableDimensionId | 'chorus';
+  bossTint: number;
   group: THREE.Group;
   model: THREE.Group;
+  hpBarBg: THREE.Mesh | null;
+  hpBarFill: THREE.Mesh | null;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   hp: number;
   maxHp: number;
+  poise: number;
+  maxPoise: number;
+  staggerTimer: number;
   radius: number;
   speed: number;
   damage: number;
   infectionGain: number;
   attackCooldown: number;
   attackWindup: number;
+  specialCooldown: number;
+  blinkCooldown: number;
   liftedTimer: number;
   hitFlashTimer: number;
   phase2Triggered: boolean;
+  phase3Triggered: boolean;
   dead: boolean;
-  koTimer: number; // 0.35s KO topple/dissolve animation
+  rescued: boolean;
+  koTimer: number;
   strafeSign: number;
   armL: THREE.Object3D | null;
   armR: THREE.Object3D | null;
@@ -48,6 +100,38 @@ export interface EnemyUnit {
   legR: THREE.Object3D | null;
   walkPhase: number;
   telegraphRing: THREE.Mesh | null;
+}
+
+const VARIANT_TINTS: Record<EnemyVariant, number> = {
+  standard: 0xff2e5b,
+  frost_wraith: 0x7cd8ff,
+  magma_hound: 0xff5a18,
+  abyss_leech: 0x26e5d4,
+  void_phantom: 0xb64cff,
+  apex_raptor: 0x32f59b,
+  war_mech: 0xe8c454,
+  swarm_drone: 0xff3b7d,
+};
+
+export function getVariantForWorld(worldId: PlayableDimensionId): EnemyVariant {
+  switch (worldId) {
+    case 'whiteout':
+      return 'frost_wraith';
+    case 'inferno':
+      return 'magma_hound';
+    case 'drowning':
+      return 'abyss_leech';
+    case 'voidfall':
+      return 'void_phantom';
+    case 'extinction':
+      return 'apex_raptor';
+    case 'warfront':
+      return 'war_mech';
+    case 'singularity':
+      return 'swarm_drone';
+    default:
+      return 'standard';
+  }
 }
 
 export class EnemyManager {
@@ -60,6 +144,8 @@ export class EnemyManager {
   private poolGeo = new THREE.CircleGeometry(1, 22);
   private telegraphGeo = new THREE.RingGeometry(0.84, 1.0, 28);
   private projGeo = new THREE.SphereGeometry(0.32, 10, 10);
+  private hpBgGeo = new THREE.PlaneGeometry(1.5, 0.16);
+  private hpFillGeo = new THREE.PlaneGeometry(1.46, 0.11);
 
   constructor(assets: LoadedAssets) {
     this.assets = assets;
@@ -87,35 +173,94 @@ export class EnemyManager {
   public spawn(
     kind: EnemyKind,
     pos: THREE.Vector3,
-    bossOpts?: { name: string; tint: number; scale: number; hpMultiplier?: number }
+    opts?: {
+      id?: number;
+      variant?: EnemyVariant;
+      name?: string;
+      bossWorldId?: PlayableDimensionId | 'chorus';
+      tint?: number;
+      scale?: number;
+      hpMultiplier?: number;
+    }
   ): EnemyUnit {
+    const variant: EnemyVariant = opts?.variant ?? 'standard';
+    const accent = opts?.tint ?? VARIANT_TINTS[variant];
     const g = new THREE.Group();
     let model: THREE.Group;
 
-    if (kind === 'sentinel') {
-      // Composite 4-part Hovering AI / Faction Drone Turret
+    if (kind === 'chorus') {
+      // THE CHORUS — True Final Boss: Floating Eldritch Fracture-Symbiote Heart
+      model = new THREE.Group();
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x1a0414,
+        emissive: 0xff1e6b,
+        emissiveIntensity: 2.2,
+        roughness: 0.15,
+        metalness: 0.5,
+      });
+      const crystalMat = new THREE.MeshStandardMaterial({
+        color: 0x2de2ff,
+        emissive: 0xb64cff,
+        emissiveIntensity: 2.0,
+        roughness: 0.1,
+        metalness: 0.7,
+      });
+      const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(2.3, 1), coreMat);
+      heart.position.y = 4.2;
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.24, 10, 32), crystalMat);
+      ringA.position.y = 4.2;
+      ringA.name = 'ArmL';
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.18, 10, 32), coreMat);
+      ringB.position.y = 4.2;
+      ringB.rotation.x = Math.PI / 2;
+      ringB.name = 'ArmR';
+      model.add(heart, ringA, ringB);
+      // 8 floating reality shards
+      for (let s = 0; s < 8; s++) {
+        const a = (s / 8) * Math.PI * 2;
+        const sh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.2, 5), s % 2 === 0 ? coreMat : crystalMat);
+        sh.position.set(Math.cos(a) * 3.2, 2.2 + (s % 2) * 2.5, Math.sin(a) * 3.2);
+        sh.rotation.z = Math.cos(a) * 0.4;
+        model.add(sh);
+      }
+    } else if (kind === 'sentinel') {
       model = new THREE.Group();
       const hullMat = new THREE.MeshStandardMaterial({
-        color: 0x222c3c,
+        color: variant === 'war_mech' ? 0x3b3526 : 0x222c3c,
         metalness: 0.78,
         roughness: 0.25,
       });
       const eyeMat = new THREE.MeshStandardMaterial({
-        color: 0xff3b7d,
-        emissive: 0xff3b7d,
+        color: accent,
+        emissive: accent,
         emissiveIntensity: 2.2,
       });
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), hullMat);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.78, 0), hullMat);
       core.position.y = 2.4;
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.1, 8, 20), eyeMat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.1, 8, 20), eyeMat);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 2.4;
-      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.9, 8), hullMat);
+      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.95, 8), hullMat);
       cannon.rotation.x = Math.PI / 2;
       cannon.position.set(0, 2.25, 0.72);
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), eyeMat);
       eye.position.set(0, 2.45, 0.65);
       model.add(core, ring, cannon, eye);
+    } else if (kind === 'infected_survivor') {
+      // Infected Vanguard Survivor (can be rescued/purged with [E] / Suppressor!)
+      model = cloneModel(this.assets.models.player);
+      const aura = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.18, 0),
+        new THREE.MeshBasicMaterial({
+          color: 0xff2e5b,
+          transparent: true,
+          opacity: 0.32,
+          wireframe: true,
+          depthWrite: false,
+        })
+      );
+      aura.position.y = 1.05;
+      model.add(aura);
     } else {
       const src =
         kind === 'stalker' || kind === 'spitter'
@@ -124,25 +269,43 @@ export class EnemyManager {
             ? this.assets.models.brute
             : this.assets.models.behemoth;
       model = cloneModel(src);
+
+      // Visual world-variant crests/armor accents
       if (kind === 'spitter') {
-        // Distinctive bioluminescent ranged symbiote crest
         const crest = new THREE.Mesh(
           new THREE.ConeGeometry(0.45, 0.9, 6),
           new THREE.MeshStandardMaterial({
-            color: 0x32f59b,
-            emissive: 0x32f59b,
+            color: accent,
+            emissive: accent,
             emissiveIntensity: 2.0,
           })
         );
         crest.position.set(0, 1.85, 0);
         model.add(crest);
+      } else if (variant !== 'standard' && kind !== 'behemoth') {
+        const badgeMat = new THREE.MeshStandardMaterial({
+          color: accent,
+          emissive: accent,
+          emissiveIntensity: 1.75,
+          roughness: 0.2,
+        });
+        if (variant === 'war_mech' && kind === 'brute') {
+          // Frontal armored shield plate!
+          const shield = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.1, 0.25), badgeMat);
+          shield.position.set(0, 1.35, 0.95);
+          model.add(shield);
+        } else {
+          const halo = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), badgeMat);
+          halo.position.set(0, kind === 'brute' ? 2.6 : 1.95, 0);
+          model.add(halo);
+        }
       }
-      if (kind === 'behemoth' && bossOpts) {
-        model.scale.setScalar(bossOpts.scale);
-        // Add distinct glowing dimension crown/halo to each apocalypse boss
+
+      if (kind === 'behemoth' && opts) {
+        model.scale.setScalar(opts.scale ?? 1.0);
         const crownMat = new THREE.MeshStandardMaterial({
-          color: bossOpts.tint,
-          emissive: bossOpts.tint,
+          color: accent,
+          emissive: accent,
           emissiveIntensity: 2.2,
           roughness: 0.2,
         });
@@ -155,8 +318,35 @@ export class EnemyManager {
 
     g.add(model);
 
+    const isBoss = kind === 'behemoth' || kind === 'chorus';
+
+    // Compact world-space floating HP bar for non-bosses (shown once damaged)
+    let hpBarBg: THREE.Mesh | null = null;
+    let hpBarFill: THREE.Mesh | null = null;
+    if (!isBoss) {
+      const bgMat = new THREE.MeshBasicMaterial({
+        color: 0x09111c,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      });
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: kind === 'infected_survivor' ? 0xd04cff : 0xff3b5c,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      });
+      hpBarBg = new THREE.Mesh(this.hpBgGeo, bgMat);
+      hpBarFill = new THREE.Mesh(this.hpFillGeo, fillMat);
+      hpBarFill.position.z = 0.01;
+      hpBarBg.add(hpBarFill);
+      hpBarBg.position.set(0, kind === 'brute' ? 3.2 : 2.55, 0);
+      hpBarBg.visible = kind === 'infected_survivor';
+      g.add(hpBarBg);
+    }
+
     // Contact shadow
-    const shSize = kind === 'behemoth' ? 6.6 : kind === 'brute' ? 2.4 : 1.4;
+    const shSize = isBoss ? 6.8 : kind === 'brute' ? 2.4 : 1.45;
     const shGeo = new THREE.PlaneGeometry(shSize, shSize);
     shGeo.rotateX(-Math.PI / 2);
     const sh = new THREE.Mesh(shGeo, this.assets.contactShadowMat);
@@ -166,22 +356,30 @@ export class EnemyManager {
     g.position.copy(pos);
     this.group.add(g);
 
-    const hpMult = bossOpts?.hpMultiplier ?? 1.0;
+    const hpMult = opts?.hpMultiplier ?? 1.0;
     const maxHp =
-      kind === 'behemoth'
-        ? Math.round(720 * hpMult)
-        : kind === 'brute'
-          ? 145
-          : kind === 'sentinel'
-            ? 95
-            : kind === 'spitter'
-              ? 78
-              : 62;
+      kind === 'chorus'
+        ? Math.round(1150 * hpMult)
+        : kind === 'behemoth'
+          ? Math.round(740 * hpMult)
+          : kind === 'brute'
+            ? variant === 'war_mech'
+              ? 185
+              : 150
+            : kind === 'sentinel'
+              ? 96
+              : kind === 'spitter'
+                ? 80
+                : kind === 'infected_survivor'
+                  ? 110
+                  : 64;
+
+    const maxPoise = isBoss ? 180 : kind === 'brute' ? 75 : 35;
 
     let telegraphRing: THREE.Mesh | null = null;
-    if (kind === 'brute' || kind === 'behemoth') {
+    if (kind === 'brute' || isBoss) {
       const tMat = new THREE.MeshBasicMaterial({
-        color: bossOpts?.tint ?? 0xff2e5b,
+        color: accent,
         transparent: true,
         opacity: 0.72,
         side: THREE.DoubleSide,
@@ -193,44 +391,76 @@ export class EnemyManager {
       this.group.add(telegraphRing);
     }
 
+    const assignedId = opts?.id ?? this.nextId++;
+    if (assignedId >= this.nextId) this.nextId = assignedId + 1;
+
     const unit: EnemyUnit = {
-      id: this.nextId++,
+      id: assignedId,
       kind,
-      bossName: bossOpts?.name,
+      variant,
+      bossName: opts?.name,
+      bossWorldId: opts?.bossWorldId,
+      bossTint: accent,
       group: g,
       model,
+      hpBarBg,
+      hpBarFill,
       pos: pos.clone(),
       vel: new THREE.Vector3(),
       hp: maxHp,
       maxHp,
-      radius: kind === 'behemoth' ? 2.9 : kind === 'brute' ? 1.2 : 0.78,
+      poise: maxPoise,
+      maxPoise,
+      staggerTimer: 0,
+      radius: isBoss ? 3.0 : kind === 'brute' ? 1.2 : 0.78,
       speed:
-        kind === 'behemoth'
-          ? 4.4
-          : kind === 'brute'
-            ? 4.8
-            : kind === 'sentinel'
-              ? 3.8
-              : kind === 'spitter'
-                ? 5.8
-                : 7.7,
+        kind === 'chorus'
+          ? 5.0
+          : kind === 'behemoth'
+            ? 4.4
+            : kind === 'brute'
+              ? 4.8
+              : kind === 'sentinel'
+                ? variant === 'swarm_drone'
+                  ? 5.4
+                  : 3.9
+                : kind === 'spitter'
+                  ? 5.8
+                  : variant === 'magma_hound' || variant === 'apex_raptor'
+                    ? 8.8
+                    : 7.7,
       damage:
-        kind === 'behemoth'
-          ? 26
-          : kind === 'brute'
-            ? 18
-            : kind === 'sentinel'
-              ? 13
-              : kind === 'spitter'
-                ? 12
-                : 11,
-      infectionGain: kind === 'behemoth' ? 20 : kind === 'spitter' ? 16 : kind === 'brute' ? 14 : 10,
+        kind === 'chorus'
+          ? 28
+          : kind === 'behemoth'
+            ? 25
+            : kind === 'brute'
+              ? 18
+              : kind === 'sentinel'
+                ? 13
+                : kind === 'spitter'
+                  ? 12
+                  : 11,
+      infectionGain:
+        kind === 'chorus'
+          ? 24
+          : kind === 'behemoth'
+            ? 20
+            : kind === 'spitter' || kind === 'infected_survivor'
+              ? 17
+              : kind === 'brute'
+                ? 14
+                : 10,
       attackCooldown: 1.0 + Math.random() * 0.8,
       attackWindup: 0,
+      specialCooldown: 5.5 + Math.random() * 2.0,
+      blinkCooldown: 3.2 + Math.random() * 2.0,
       liftedTimer: 0,
       hitFlashTimer: 0,
       phase2Triggered: false,
+      phase3Triggered: false,
       dead: false,
+      rescued: false,
       koTimer: 0,
       strafeSign: Math.random() < 0.5 ? 1 : -1,
       armL: model.getObjectByName('ArmL') ?? null,
@@ -251,7 +481,8 @@ export class EnemyManager {
     speed: number,
     damage: number,
     infection: number,
-    hexColor: number
+    hexColor: number,
+    oxygenDrain = 0
   ): void {
     const mat = new THREE.MeshBasicMaterial({ color: hexColor });
     const mesh = new THREE.Mesh(this.projGeo, mat);
@@ -264,13 +495,14 @@ export class EnemyManager {
       vel: dir.multiplyScalar(speed),
       damage,
       infection,
-      ttl: 3.4,
+      oxygenDrain,
+      ttl: 3.5,
     });
   }
 
-  public spawnCorruptionPool(pos: THREE.Vector3, radius = 3.6, ttl = 7.5): void {
+  public spawnCorruptionPool(pos: THREE.Vector3, radius = 3.6, ttl = 7.5, hexColor = 0xa01042): void {
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xa01042,
+      color: hexColor,
       transparent: true,
       opacity: 0.52,
       side: THREE.DoubleSide,
@@ -284,50 +516,172 @@ export class EnemyManager {
     this.pools.push({ mesh, pos: pos.clone(), radius, ttl });
   }
 
+  public rescueInfectedSurvivor(unit: EnemyUnit): boolean {
+    if (unit.dead || unit.kind !== 'infected_survivor') return false;
+    unit.dead = true;
+    unit.rescued = true;
+    unit.koTimer = 0.45;
+    return true;
+  }
+
   public damageEnemy(
     unit: EnemyUnit,
     amount: number,
     knockbackDir?: THREE.Vector3,
-    knockbackForce = 0
-  ): boolean {
-    if (unit.dead) return false;
-    unit.hp = Math.max(0, unit.hp - amount);
+    knockbackForce = 0,
+    poiseDamage = 14
+  ): { killed: boolean; staggered: boolean; actualDamage: number } {
+    if (unit.dead) return { killed: false, staggered: false, actualDamage: 0 };
+
+    let mult = unit.staggerTimer > 0 ? 1.6 : 1.0;
+
+    // Warfront armored War Mech frontal shield mitigation unless staggered/lifted
+    if (
+      unit.variant === 'war_mech' &&
+      unit.kind === 'brute' &&
+      unit.staggerTimer <= 0 &&
+      unit.liftedTimer <= 0 &&
+      knockbackDir
+    ) {
+      const enemyFwd = new THREE.Vector3(Math.sin(unit.model.rotation.y), 0, Math.cos(unit.model.rotation.y));
+      if (enemyFwd.dot(knockbackDir) < -0.35) {
+        mult *= 0.45;
+      }
+    }
+
+    const actualDamage = Math.max(1, Math.round(amount * mult));
+    unit.hp = Math.max(0, unit.hp - actualDamage);
     unit.hitFlashTimer = 0.14;
+
+    let staggered = false;
+    if (unit.staggerTimer <= 0) {
+      unit.poise -= poiseDamage;
+      if (unit.poise <= 0) {
+        unit.staggerTimer = unit.kind === 'behemoth' || unit.kind === 'chorus' ? 2.6 : 2.1;
+        unit.poise = unit.maxPoise;
+        unit.attackWindup = 0;
+        if (unit.telegraphRing) unit.telegraphRing.visible = false;
+        staggered = true;
+      }
+    }
+
+    if (unit.hpBarBg && unit.hpBarFill) {
+      unit.hpBarBg.visible = true;
+      const pct = Math.max(0.001, unit.hp / unit.maxHp);
+      unit.hpBarFill.scale.x = pct;
+      unit.hpBarFill.position.x = -(1 - pct) * 0.73;
+    }
+
     if (knockbackDir && knockbackForce > 0) {
-      const resist = unit.kind === 'behemoth' ? 0.15 : unit.kind === 'brute' ? 0.45 : 1.0;
+      const resist =
+        unit.kind === 'behemoth' || unit.kind === 'chorus'
+          ? 0.15
+          : unit.kind === 'brute'
+            ? 0.45
+            : 1.0;
       unit.vel.addScaledVector(knockbackDir, knockbackForce * resist);
     }
+
     if (unit.hp <= 0) {
       unit.dead = true;
       unit.koTimer = 0.36;
       if (unit.telegraphRing) unit.telegraphRing.visible = false;
-      return true;
+      return { killed: true, staggered, actualDamage };
     }
-    return false;
+    return { killed: false, staggered, actualDamage };
   }
 
   public getBoss(): EnemyUnit | null {
-    return this.enemies.find((e) => e.kind === 'behemoth' && !e.dead) ?? null;
+    return this.enemies.find((e) => (e.kind === 'behemoth' || e.kind === 'chorus') && !e.dead) ?? null;
+  }
+
+  public getEnemyById(id: number): EnemyUnit | undefined {
+    return this.enemies.find((e) => e.id === id && !e.dead);
   }
 
   public getAliveCount(): number {
-    return this.enemies.filter((e) => !e.dead).length;
+    return this.enemies.filter((e) => !e.dead && e.kind !== 'infected_survivor').length;
+  }
+
+  public exportSnapshots(): NetworkEnemySnapshot[] {
+    return this.enemies
+      .filter((e) => !e.dead)
+      .map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        variant: e.variant,
+        bossName: e.bossName,
+        x: Math.round(e.pos.x * 100) / 100,
+        y: Math.round(e.pos.y * 100) / 100,
+        z: Math.round(e.pos.z * 100) / 100,
+        yaw: Math.round(e.model.rotation.y * 100) / 100,
+        hp: Math.round(e.hp),
+        maxHp: e.maxHp,
+        staggered: e.staggerTimer > 0,
+        phase2: e.phase2Triggered,
+      }));
+  }
+
+  public applyNetworkSnapshots(
+    snaps: NetworkEnemySnapshot[],
+    dt: number,
+    cameraPos: THREE.Vector3,
+    bossWorldId?: PlayableDimensionId
+  ): void {
+    const aliveIds = new Set<number>();
+    const alpha = 1 - Math.exp(-14 * dt);
+
+    for (const s of snaps) {
+      aliveIds.add(s.id);
+      let unit = this.enemies.find((e) => e.id === s.id);
+      if (!unit) {
+        unit = this.spawn(s.kind as EnemyKind, new THREE.Vector3(s.x, s.y, s.z), {
+          id: s.id,
+          variant: (s.variant as EnemyVariant) ?? 'standard',
+          name: s.bossName,
+          bossWorldId: s.kind === 'chorus' ? 'chorus' : bossWorldId,
+        });
+        unit.maxHp = s.maxHp;
+      }
+      unit.dead = false;
+      unit.hp = s.hp;
+      unit.maxHp = s.maxHp;
+      unit.staggerTimer = s.staggered ? 0.5 : 0;
+      unit.phase2Triggered = Boolean(s.phase2);
+      unit.pos.x = THREE.MathUtils.lerp(unit.pos.x, s.x, alpha);
+      unit.pos.y = THREE.MathUtils.lerp(unit.pos.y, s.y, alpha);
+      unit.pos.z = THREE.MathUtils.lerp(unit.pos.z, s.z, alpha);
+      unit.model.rotation.y = s.yaw;
+      unit.group.position.copy(unit.pos);
+      if (unit.hpBarBg && unit.hpBarFill) {
+        unit.hpBarBg.visible = unit.hp < unit.maxHp;
+        const pct = Math.max(0.001, unit.hp / Math.max(1, unit.maxHp));
+        unit.hpBarFill.scale.x = pct;
+        unit.hpBarFill.position.x = -(1 - pct) * 0.73;
+        unit.hpBarBg.lookAt(cameraPos);
+      }
+    }
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!aliveIds.has(e.id)) {
+        this.group.remove(e.group);
+        if (e.telegraphRing) this.group.remove(e.telegraphRing);
+        this.enemies.splice(i, 1);
+      }
+    }
   }
 
   public update(
     dt: number,
     playerPos: THREE.Vector3,
+    cameraPos: THREE.Vector3,
     timeSlowPos: THREE.Vector3 | null,
     obstacles: ObstacleCylinder[],
     arenaHalf: number,
-    callbacks: {
-      onPlayerHit: (damage: number, infection: number, heavy: boolean) => void;
-      onBossSlam: (pos: THREE.Vector3, radius: number) => void;
-      onBossPhase2: (bossPos: THREE.Vector3) => void;
-      onEnemyRoar: (isBoss: boolean) => void;
-    }
+    callbacks: BossCallbacks
   ): void {
-    // Update Symbiote corruption pools
+    // Update Symbiote corruption / magma pools
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const p = this.pools[i];
       p.ttl -= dt;
@@ -355,7 +709,7 @@ export class EnemyManager {
 
       const dPlayer = Math.hypot(pr.pos.x - playerPos.x, pr.pos.z - playerPos.z);
       if (dPlayer < 1.05 && Math.abs(pr.pos.y - (playerPos.y + 1.1)) < 1.2) {
-        callbacks.onPlayerHit(pr.damage, pr.infection, false);
+        callbacks.onPlayerHit(pr.damage, pr.infection, false, pr.oxygenDrain);
         pr.ttl = 0;
       }
       if (pr.ttl <= 0 || pr.pos.y < 0.1) {
@@ -365,7 +719,6 @@ export class EnemyManager {
       }
     }
 
-    // Crowd attack token pool (max 4 simultaneous active attackers)
     let attackTokens = 4;
 
     // Update Enemies
@@ -373,8 +726,12 @@ export class EnemyManager {
       const e = this.enemies[i];
       if (e.dead) {
         e.koTimer -= dt;
-        const frac = Math.max(0.01, e.koTimer / 0.36);
-        e.model.rotation.x = (1 - frac) * 1.45;
+        const frac = Math.max(0.01, e.koTimer / (e.rescued ? 0.45 : 0.36));
+        if (e.rescued) {
+          e.group.position.y += dt * 2.5;
+        } else {
+          e.model.rotation.x = (1 - frac) * 1.45;
+        }
         e.group.scale.setScalar(frac);
         if (e.koTimer <= 0) {
           this.group.remove(e.group);
@@ -382,6 +739,10 @@ export class EnemyManager {
           this.enemies.splice(i, 1);
         }
         continue;
+      }
+
+      if (e.hpBarBg && e.hpBarBg.visible) {
+        e.hpBarBg.lookAt(cameraPos);
       }
 
       let timeScale = 1.0;
@@ -398,9 +759,19 @@ export class EnemyManager {
         e.group.scale.set(1, 1, 1);
       }
 
+      // Stagger state (vulnerable, kneeling/reeling!)
+      if (e.staggerTimer > 0) {
+        e.staggerTimer = Math.max(0, e.staggerTimer - dt);
+        e.model.rotation.x = -0.28 + Math.sin(e.staggerTimer * 18) * 0.06;
+        e.group.position.copy(e.pos);
+        continue;
+      } else {
+        e.model.rotation.x = 0;
+      }
+
       if (e.liftedTimer > 0) {
         e.liftedTimer -= dt;
-        const targetY = e.kind === 'behemoth' ? 1.8 : 4.2;
+        const targetY = e.kind === 'behemoth' || e.kind === 'chorus' ? 2.0 : 4.2;
         e.pos.y = THREE.MathUtils.lerp(e.pos.y, targetY, Math.min(1, dt * 5));
         e.model.rotation.x = Math.sin(e.liftedTimer * 7) * 0.25;
         if (e.liftedTimer <= 0) {
@@ -416,7 +787,7 @@ export class EnemyManager {
         e.pos.y += e.vel.y * dt;
         if (e.pos.y <= 0) {
           if (e.vel.y < -12) {
-            this.damageEnemy(e, e.kind === 'behemoth' ? 48 : 34);
+            this.damageEnemy(e, e.kind === 'behemoth' || e.kind === 'chorus' ? 52 : 36, undefined, 0, 28);
             if (e.dead) continue;
           }
           e.pos.y = 0;
@@ -424,11 +795,18 @@ export class EnemyManager {
         }
       }
 
-      // Boss Phase 2 Enrage at 50% HP
-      if (e.kind === 'behemoth' && !e.phase2Triggered && e.hp < e.maxHp * 0.5) {
+      const isBoss = e.kind === 'behemoth' || e.kind === 'chorus';
+
+      // Boss Phase Transitions
+      if (isBoss && !e.phase2Triggered && e.hp < e.maxHp * 0.55) {
         e.phase2Triggered = true;
-        e.speed = 5.5;
-        callbacks.onBossPhase2(e.pos.clone());
+        e.speed *= 1.24;
+        callbacks.onBossPhase2(e.pos.clone(), `${e.bossName ?? 'APEX BOSS'} ENRAGED — PHASE 2!`);
+      }
+      if (e.kind === 'chorus' && !e.phase3Triggered && e.hp < e.maxHp * 0.25) {
+        e.phase3Triggered = true;
+        e.speed *= 1.18;
+        callbacks.onBossPhase2(e.pos.clone(), 'THE CHORUS — FINAL CONVERGENCE PHASE!');
       }
 
       const toPlayer = new THREE.Vector3(playerPos.x - e.pos.x, 0, playerPos.z - e.pos.z);
@@ -443,10 +821,94 @@ export class EnemyManager {
       e.model.rotation.y += yawDiff * Math.min(1, edt * 7);
 
       e.attackCooldown = Math.max(0, e.attackCooldown - edt);
+      e.specialCooldown = Math.max(0, e.specialCooldown - edt);
+      e.blinkCooldown = Math.max(0, e.blinkCooldown - edt);
 
-      // Distinct Behavior Policies per Archetype!
+      // Variant Special Mobility (Frost Wraith / Void Phantom blink, Magma Hound fire trail)
+      if (
+        !isBoss &&
+        (e.variant === 'frost_wraith' || e.variant === 'void_phantom') &&
+        e.blinkCooldown <= 0 &&
+        dist > 6 &&
+        dist < 22
+      ) {
+        e.blinkCooldown = 4.8;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        e.pos.x = THREE.MathUtils.clamp(playerPos.x + perp.x * 4.5 * side - dir.x * 3.5, -arenaHalf, arenaHalf);
+        e.pos.z = THREE.MathUtils.clamp(playerPos.z + perp.z * 4.5 * side - dir.z * 3.5, -arenaHalf, arenaHalf);
+      }
+
+      // Unique World Boss Signature Attacks!
+      if (isBoss && e.specialCooldown <= 0 && dist < 44) {
+        e.specialCooldown = e.phase2Triggered ? 6.2 : 8.2;
+        const bWorld = e.bossWorldId ?? (e.kind === 'chorus' ? 'chorus' : 'impact');
+        if (bWorld === 'whiteout') {
+          callbacks.onBossSignature?.({
+            type: 'ice_spikes',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0x7cd8ff,
+          });
+        } else if (bWorld === 'inferno') {
+          callbacks.onBossSignature?.({
+            type: 'lava_pillars',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0xff4824,
+          });
+        } else if (bWorld === 'drowning') {
+          callbacks.onBossSignature?.({
+            type: 'whirlpool',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0x26c6ff,
+          });
+        } else if (bWorld === 'voidfall') {
+          callbacks.onBossSignature?.({
+            type: 'gravity_reverse',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0xb64cff,
+          });
+        } else if (bWorld === 'extinction') {
+          callbacks.onBossSignature?.({
+            type: 'brood_spawn',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0x32f59b,
+          });
+        } else if (bWorld === 'warfront') {
+          callbacks.onBossSignature?.({
+            type: 'artillery',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0xe8c454,
+          });
+        } else if (bWorld === 'chorus') {
+          callbacks.onBossSignature?.({
+            type: 'chorus_rift',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0xff1e6b,
+          });
+        } else {
+          callbacks.onBossSignature?.({
+            type: 'meteor_call',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: e.bossTint,
+          });
+        }
+      }
+
+      // Spin Chorus rings smoothly
+      if (e.kind === 'chorus') {
+        if (e.armL) e.armL.rotation.z += edt * 1.4;
+        if (e.armR) e.armR.rotation.y -= edt * 1.9;
+      }
+
+      // Distinct Behavior Policies per Archetype
       if (e.kind === 'spitter' || e.kind === 'sentinel') {
-        // RANGED KITER / HOVERING DRONE POLICY
         const idealMin = e.kind === 'sentinel' ? 11 : 10;
         const idealMax = e.kind === 'sentinel' ? 20 : 17;
         if (dist > idealMax) {
@@ -456,7 +918,6 @@ export class EnemyManager {
           e.pos.x += (-dir.x * 0.7 + perp.x * 0.6) * e.speed * edt;
           e.pos.z += (-dir.z * 0.7 + perp.z * 0.6) * e.speed * edt;
         } else {
-          // Strafe orbit
           e.pos.x += perp.x * e.speed * 0.65 * edt;
           e.pos.z += perp.z * e.speed * 0.65 * edt;
         }
@@ -464,62 +925,64 @@ export class EnemyManager {
         if (e.kind === 'sentinel') {
           e.model.position.y = Math.sin(e.walkPhase * 0.5) * 0.25;
         }
-        if (dist < 26 && e.attackCooldown <= 0 && attackTokens > 0) {
+        if (dist < 28 && e.attackCooldown <= 0 && attackTokens > 0) {
           attackTokens--;
           const origin = new THREE.Vector3(e.pos.x, e.kind === 'sentinel' ? 2.3 : 1.5, e.pos.z);
           const aimTarget = new THREE.Vector3(playerPos.x, playerPos.y + 1.0, playerPos.z);
           this.spawnProjectile(
             origin,
             aimTarget,
-            e.kind === 'sentinel' ? 21 : 17,
+            e.kind === 'sentinel' ? 22 : 17,
             e.damage,
             e.infectionGain,
-            e.kind === 'sentinel' ? 0xff3b7d : 0x32f59b
+            e.bossTint,
+            e.variant === 'abyss_leech' ? 14 : 0
           );
-          e.attackCooldown = e.kind === 'sentinel' ? 2.0 : 2.3;
+          e.attackCooldown = e.variant === 'swarm_drone' ? 1.45 : e.kind === 'sentinel' ? 2.0 : 2.3;
         }
       } else {
-        // MELEE FLANKER (stalker), CHARGER (brute), MULTI-PHASE BOSS (behemoth)
-        const attackRange = e.kind === 'behemoth' ? 8.8 : e.kind === 'brute' ? 3.8 : 2.3;
+        const attackRange = isBoss ? 9.2 : e.kind === 'brute' ? 3.8 : 2.4;
 
         if (e.attackWindup > 0) {
           e.attackWindup -= edt;
           if (e.telegraphRing) {
             e.telegraphRing.visible = true;
-            const slamRadius = e.kind === 'behemoth' ? 11.8 : 5.0;
+            const slamRadius = isBoss ? 12.0 : 5.0;
             e.telegraphRing.position.set(e.pos.x, 0.08, e.pos.z);
             e.telegraphRing.scale.set(slamRadius, slamRadius, 1);
           }
-          if (e.armL) e.armL.rotation.x = -2.1;
-          if (e.armR) e.armR.rotation.x = -2.1;
+          if (e.kind !== 'chorus') {
+            if (e.armL) e.armL.rotation.x = -2.1;
+            if (e.armR) e.armR.rotation.x = -2.1;
+          }
 
           if (e.attackWindup <= 0) {
             if (e.telegraphRing) e.telegraphRing.visible = false;
-            if (e.kind === 'behemoth') {
-              const slamRad = 11.8;
-              callbacks.onBossSlam(e.pos.clone(), slamRad);
+            if (isBoss) {
+              const slamRad = 12.0;
+              callbacks.onBossSlam(e.pos.clone(), slamRad, e.bossTint);
               const poolPos = e.pos.clone().addScaledVector(dir, Math.min(dist, 9));
-              this.spawnCorruptionPool(poolPos, 3.6, 7.5);
+              this.spawnCorruptionPool(poolPos, 3.8, 7.5, e.bossTint);
               if (e.phase2Triggered) {
-                // Phase 2 Boss fires radial plasma orbs!
-                for (let b = -1; b <= 1; b++) {
-                  const spreadDir = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), b * 0.32);
+                const count = e.phase3Triggered ? 2 : 1;
+                for (let b = -count; b <= count; b++) {
+                  const spreadDir = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), b * 0.28);
                   this.spawnProjectile(
                     new THREE.Vector3(e.pos.x, 2.8, e.pos.z),
                     e.pos.clone().addScaledVector(spreadDir, 18).setY(1.1),
-                    19,
+                    20,
                     16,
                     12,
-                    0xff2e5b
+                    e.bossTint
                   );
                 }
               }
               if (dist < slamRad && playerPos.y < 1.8) {
                 callbacks.onPlayerHit(e.damage, e.infectionGain, true);
               }
-              e.attackCooldown = e.phase2Triggered ? 2.1 : 2.9;
+              e.attackCooldown = e.phase2Triggered ? 2.0 : 2.8;
             } else if (e.kind === 'brute') {
-              callbacks.onBossSlam(e.pos.clone(), 5.0);
+              callbacks.onBossSlam(e.pos.clone(), 5.0, e.bossTint);
               if (dist < 5.0 && playerPos.y < 1.4) {
                 callbacks.onPlayerHit(e.damage, e.infectionGain, true);
               }
@@ -529,27 +992,37 @@ export class EnemyManager {
         } else {
           if (e.telegraphRing) e.telegraphRing.visible = false;
           if (dist > attackRange * 0.85) {
-            const flankWeight = e.kind === 'stalker' && dist < 12 ? 0.35 : 0;
+            const flankWeight = (e.kind === 'stalker' || e.kind === 'infected_survivor') && dist < 12 ? 0.35 : 0;
             e.pos.x += (dir.x + perp.x * flankWeight) * e.speed * edt;
             e.pos.z += (dir.z + perp.z * flankWeight) * e.speed * edt;
             e.walkPhase += edt * (e.kind === 'stalker' ? 12 : 6.5);
             const sw = Math.sin(e.walkPhase) * 0.55;
-            if (e.legL) e.legL.rotation.x = sw;
-            if (e.legR) e.legR.rotation.x = -sw;
-            if (e.armL) e.armL.rotation.x = -sw * 0.7;
-            if (e.armR) e.armR.rotation.x = sw * 0.7;
+            if (e.kind !== 'chorus') {
+              if (e.legL) e.legL.rotation.x = sw;
+              if (e.legR) e.legR.rotation.x = -sw;
+              if (e.armL) e.armL.rotation.x = -sw * 0.7;
+              if (e.armR) e.armR.rotation.x = sw * 0.7;
+            }
           }
 
           if (dist <= attackRange && e.attackCooldown <= 0 && attackTokens > 0) {
             attackTokens--;
-            if (e.kind === 'stalker') {
-              callbacks.onPlayerHit(e.damage, e.infectionGain, false);
+            if (e.kind === 'stalker' || e.kind === 'infected_survivor') {
+              callbacks.onPlayerHit(
+                e.damage,
+                e.infectionGain,
+                false,
+                e.variant === 'abyss_leech' ? 12 : 0
+              );
               callbacks.onEnemyRoar(false);
-              e.attackCooldown = 1.25;
+              if (e.variant === 'magma_hound') {
+                this.spawnCorruptionPool(e.pos.clone(), 2.2, 4.0, 0xff4818);
+              }
+              e.attackCooldown = 1.2;
               if (e.armR) e.armR.rotation.x = -1.6;
             } else {
-              e.attackWindup = e.kind === 'behemoth' ? 0.92 : 0.68;
-              callbacks.onEnemyRoar(e.kind === 'behemoth');
+              e.attackWindup = isBoss ? 0.9 : 0.68;
+              callbacks.onEnemyRoar(isBoss);
             }
           }
         }
