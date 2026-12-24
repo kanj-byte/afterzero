@@ -27,6 +27,8 @@ export type ScreenState = 'title' | 'playing' | 'paused' | 'gameover' | 'cutscen
 
 export type MissionPhase =
   | 'prologue_training'
+  | 'prologue_breach'
+  | 'prologue_evidence'
   | 'haven_explore'
   | 'chapter_arrival'
   | 'impact_relays'
@@ -37,6 +39,22 @@ export type MissionPhase =
   | 'impact_victory'
   | 'creator_build'
   | 'creator_play';
+
+export type DifficultyLevel = 'story' | 'normal' | 'hard' | 'nightmare';
+export type SubtitleSize = 'small' | 'medium' | 'large';
+
+export interface DifficultyModifiers {
+  id: DifficultyLevel;
+  label: string;
+  summary: string;
+  enemyHpMult: number;
+  enemyDamageMult: number;
+  enemyAggression: number;
+  maxSimultaneousAttackers: number;
+  recoveryMult: number;
+  envDrainMult: number;
+  infectionRateMult: number;
+}
 
 export type CampaignStep = 'arrival' | 'relays' | 'boss' | 'gateway' | 'complete';
 
@@ -125,10 +143,17 @@ export interface GameSettings {
   muted: boolean;
   bgmVolume: number;
   sfxVolume: number;
+  dialogueVolume: number;
   mouseSensitivity: number;
   fov: number;
   bloomEnabled: boolean;
+  motionBlurEnabled: boolean;
+  screenShakeScale: number;
+  brightness: number;
   graphicsQuality: GraphicsQuality;
+  difficulty: DifficultyLevel;
+  subtitlesEnabled: boolean;
+  subtitleSize: SubtitleSize;
   voiceOverEnabled: boolean;
   keyBindings: KeyBindings;
 }

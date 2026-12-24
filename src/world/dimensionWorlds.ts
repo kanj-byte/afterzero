@@ -16,6 +16,8 @@ import {
   type RealisticFireHandle,
 } from '../core/advancedShaders.js';
 import { buildSculptedTerrainMesh, sampleWorldTerrainHeight } from './terrain.js';
+import { buildHumanRig } from '../entities/humanRig.js';
+import { CHAPTER_PLANS, type FieldNpcStoryDef } from '../story/campaignDirector.js';
 import type { ArchitectBlock, PhysicsDebris, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from './havenWorld.js';
 import type { ActiveMeteor, FractureRelayNode, ShockwaveRing } from './impactWorld.js';
@@ -116,6 +118,10 @@ export interface DimensionWorldContext {
   destructibles: WorldDestructibleCrate[];
   storyBeaconPos: THREE.Vector3;
   storyBeaconInspected: boolean;
+  fieldNpc: FieldNpcStoryDef;
+  fieldNpcPos: THREE.Vector3;
+  fieldNpcTalked: boolean;
+  fieldNpcVisible: boolean;
   extractionPos: THREE.Vector3;
   extractionActive: boolean;
   cureCratePos: THREE.Vector3 | null;
@@ -124,6 +130,8 @@ export interface DimensionWorldContext {
   spawnPos: THREE.Vector3;
   getGroundY(x: number, z: number): number;
   setStoryBeaconInspected(done: boolean): void;
+  setFieldNpcTalked(done: boolean): void;
+  setFieldNpcVisible(visible: boolean): void;
   setExtractionActive(active: boolean, accentHex?: number): void;
   setCureCratePos(pos: { x: number; z: number } | null): void;
   setReflectionsEnabled(enabled: boolean): void;
@@ -1453,6 +1461,77 @@ export function createDimensionWorld(
   obstacles.push({ x: storyBeaconPos.x, z: storyBeaconPos.z, radius: 0.95, height: storyBeaconPos.y + 2.2 });
   disposables.push(sbScreenMat);
 
+  // Interactive Chapter Field NPC / Hologram / Villain Appearance (connected story cast!)
+  const fieldNpcDef = CHAPTER_PLANS[worldId].fieldNpc;
+  const [fnx, fnz] = fieldNpcDef.posOffset;
+  const fny = getGroundY(fnx, fnz);
+  const fieldNpcPos = new THREE.Vector3(fnx, fny, fnz);
+  let fieldNpcTalked = false;
+  let fieldNpcVisible = true;
+  const fieldNpcRig = buildHumanRig({
+    jacketColor: fieldNpcDef.jacketColor,
+    armorColor: fieldNpcDef.armorColor,
+    pantsColor: fieldNpcDef.pantsColor,
+    skinColor: fieldNpcDef.skinColor,
+    hairColor: fieldNpcDef.hairColor,
+    hairStyle: fieldNpcDef.hairStyle,
+    scarfColor: fieldNpcDef.isVillain ? 0x6b1d30 : atmosphere.accentHex,
+    accentColor: fieldNpcDef.isVillain ? 0xff3b7d : atmosphere.accentHex,
+    tacticalGear: Boolean(fieldNpcDef.isVillain || worldId === 'impact' || worldId === 'warfront'),
+    scale: fieldNpcDef.isVillain ? 1.06 : 1.0,
+  });
+  const fieldNpcGroup = new THREE.Group();
+  fieldNpcGroup.position.copy(fieldNpcPos);
+  fieldNpcGroup.rotation.y = Math.atan2(spawnPos.x - fnx, spawnPos.z - fnz);
+  fieldNpcGroup.add(fieldNpcRig.root);
+
+  if (fieldNpcDef.isHologram) {
+    const holoTint = fieldNpcDef.isVillain ? 0x86c8ff : 0x56e4ff;
+    fieldNpcRig.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        const m = obj.material.clone();
+        m.color.setHex(holoTint);
+        m.emissive.setHex(holoTint);
+        m.emissiveIntensity = 0.85;
+        m.transparent = true;
+        m.opacity = 0.62;
+        m.roughness = 0.25;
+        m.depthWrite = false;
+        obj.material = m;
+        obj.castShadow = false;
+        disposables.push(m);
+      }
+    });
+    const holoBase = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.86, 0.16, 16), gunmetalMat);
+    holoBase.position.y = 0.08;
+    const holoScanMat = createVolumetricLightMaterial(holoTint, 0.22);
+    volMaterials.push(holoScanMat);
+    const holoCone = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.2, 2.2, 16, 1, true), holoScanMat);
+    holoCone.position.y = 1.15;
+    fieldNpcGroup.add(holoBase, holoCone);
+  } else {
+    const npcShadowGeo = new THREE.PlaneGeometry(1.5, 1.5);
+    npcShadowGeo.rotateX(-Math.PI / 2);
+    const npcShadow = new THREE.Mesh(npcShadowGeo, assets.contactShadowMat);
+    npcShadow.position.y = 0.03;
+    fieldNpcGroup.add(npcShadow);
+    disposables.push(npcShadowGeo);
+  }
+
+  const npcRingMat = new THREE.MeshBasicMaterial({
+    color: fieldNpcDef.isVillain ? 0xff4c84 : 0xffd27a,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const npcRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.15, 28), npcRingMat);
+  npcRing.rotation.x = -Math.PI / 2;
+  npcRing.position.y = 0.08;
+  fieldNpcGroup.add(npcRing);
+  group.add(fieldNpcGroup);
+  disposables.push(npcRingMat);
+
   // 8 Breakable Supply Crates (smash with Melee/Ranged/Abilities for HP, Energy & Scrap!)
   const crateCoords: Array<{ x: number; z: number; reward: 'med' | 'energy' | 'scrap' }> = [
     { x: -6.5, z: 36, reward: 'scrap' },
@@ -1632,6 +1711,14 @@ export function createDimensionWorld(
     get storyBeaconInspected() {
       return storyBeaconInspected;
     },
+    fieldNpc: fieldNpcDef,
+    fieldNpcPos,
+    get fieldNpcTalked() {
+      return fieldNpcTalked;
+    },
+    get fieldNpcVisible() {
+      return fieldNpcVisible;
+    },
     extractionPos,
     get extractionActive() {
       return extractionActive;
@@ -1649,6 +1736,14 @@ export function createDimensionWorld(
       sbScreenMat.color.setHex(done ? 0x32d68a : 0xffb84c);
       sbScreenMat.emissive.setHex(done ? 0x1ea86a : 0xff9a28);
       sbScreenMat.emissiveIntensity = done ? 0.35 : 1.1;
+    },
+    setFieldNpcTalked(done: boolean) {
+      fieldNpcTalked = done;
+      npcRing.visible = !done;
+    },
+    setFieldNpcVisible(visible: boolean) {
+      fieldNpcVisible = visible;
+      fieldNpcGroup.visible = visible;
     },
     setExtractionActive(active: boolean, accentHex?: number) {
       extractionActive = active;
@@ -1691,6 +1786,20 @@ export function createDimensionWorld(
       }
       for (const fm of floatingMonoliths) {
         fm.mesh.position.y = fm.baseY + Math.sin(elapsed * 0.9 + fm.phase) * 0.85;
+      }
+
+      if (fieldNpcVisible) {
+        fieldNpcRig.chest.position.y = 0.24 + Math.sin(elapsed * 1.9) * 0.008;
+        fieldNpcRig.head.rotation.y = Math.sin(elapsed * 0.75) * 0.14;
+        fieldNpcRig.armL.rotation.z = 0.07 + Math.sin(elapsed * 1.3) * 0.02;
+        fieldNpcRig.armR.rotation.z = -0.07 - Math.sin(elapsed * 1.3) * 0.02;
+        if (fieldNpcDef.isHologram) {
+          fieldNpcRig.root.position.y = 0.16 + Math.sin(elapsed * 2.2) * 0.04;
+        }
+        if (npcRing.visible) {
+          const pulse = 1 + Math.sin(elapsed * 3.4) * 0.08;
+          npcRing.scale.set(pulse, pulse, 1);
+        }
       }
 
       for (const lt of loreTerminals) {

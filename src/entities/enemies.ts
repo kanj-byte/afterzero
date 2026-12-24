@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { cloneModel, type LoadedAssets } from '../core/assets.js';
 import { enhancePbrMaterial } from '../core/advancedShaders.js';
+import { buildHumanRig } from './humanRig.js';
 import type { NetworkEnemySnapshot, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from '../world/havenWorld.js';
 
@@ -11,7 +12,12 @@ export type EnemyKind =
   | 'sentinel'
   | 'infected_survivor'
   | 'behemoth'
+  | 'architect_vane'
   | 'chorus';
+
+function isBossKind(kind: EnemyKind): boolean {
+  return kind === 'behemoth' || kind === 'chorus' || kind === 'architect_vane';
+}
 
 export type EnemyVariant =
   | 'standard'
@@ -194,7 +200,42 @@ export class EnemyManager {
     const g = new THREE.Group();
     let model: THREE.Group;
 
-    if (kind === 'chorus') {
+    if (kind === 'architect_vane') {
+      // DR. JULIAN VANE — Realistic Sculpted Human Antagonist Boss (Architect 01)
+      const rig = buildHumanRig({
+        jacketColor: 0x202430,
+        armorColor: 0x151924,
+        pantsColor: 0x12151e,
+        skinColor: 0xdeb69c,
+        hairColor: 0x7c8490,
+        leatherColor: 0x161414,
+        scarfColor: 0x6b1d30,
+        accentColor: 0xff3b7d,
+        hairStyle: 'short_swept',
+        tacticalGear: true,
+        scale: 1.08,
+      });
+      rig.combatBlade.visible = true;
+      rig.gauntletEmitterMat.emissive.setHex(0xff3b7d);
+      rig.gauntletEmitterMat.emissiveIntensity = 1.65;
+      rig.armL.name = 'ArmL';
+      rig.armR.name = 'ArmR';
+      rig.legL.name = 'LegL';
+      rig.legR.name = 'LegR';
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.62, 0.028, 8, 28),
+        new THREE.MeshStandardMaterial({
+          color: 0xff3b7d,
+          emissive: 0xff3b7d,
+          emissiveIntensity: 1.5,
+          roughness: 0.25,
+          metalness: 0.6,
+        })
+      );
+      halo.position.set(0, 1.52, -0.34);
+      rig.root.add(halo);
+      model = rig.root;
+    } else if (kind === 'chorus') {
       // THE CHORUS — True Final Boss: Floating Eldritch Fracture-Symbiote Heart
       model = new THREE.Group();
       const coreMat = new THREE.MeshStandardMaterial({
@@ -324,23 +365,25 @@ export class EnemyManager {
 
     // Apply organic Symbiote Subsurface Scattering (Technique F) + Fresnel Silhouette Rim (Technique I)
     // to every enemy/boss mesh for physical depth and combat readability without neon outlines!
-    model.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        obj.material = obj.material.clone();
-        const isOrganic = variant !== 'war_mech' && variant !== 'swarm_drone' && kind !== 'sentinel';
-        enhancePbrMaterial(obj.material, {
-          subsurface: isOrganic
-            ? { color: accent, strength: 0.34, power: 2.8, wrap: 0.4 }
-            : undefined,
-          fresnel: { color: accent, strength: isOrganic ? 0.26 : 0.3, power: 3.4 },
-          volumetricFog: true,
-        });
-      }
-    });
+    if (kind !== 'architect_vane') {
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          obj.material = obj.material.clone();
+          const isOrganic = variant !== 'war_mech' && variant !== 'swarm_drone' && kind !== 'sentinel';
+          enhancePbrMaterial(obj.material, {
+            subsurface: isOrganic
+              ? { color: accent, strength: 0.34, power: 2.8, wrap: 0.4 }
+              : undefined,
+            fresnel: { color: accent, strength: isOrganic ? 0.26 : 0.3, power: 3.4 },
+            volumetricFog: true,
+          });
+        }
+      });
+    }
 
     g.add(model);
 
-    const isBoss = kind === 'behemoth' || kind === 'chorus';
+    const isBoss = isBossKind(kind);
 
     // Compact world-space floating HP bar for non-bosses (shown once damaged)
     let hpBarBg: THREE.Mesh | null = null;
@@ -368,7 +411,7 @@ export class EnemyManager {
     }
 
     // Contact shadow
-    const shSize = isBoss ? 6.8 : kind === 'brute' ? 2.4 : 1.45;
+    const shSize = kind === 'architect_vane' ? 1.85 : isBoss ? 6.8 : kind === 'brute' ? 2.4 : 1.45;
     const shGeo = new THREE.PlaneGeometry(shSize, shSize);
     shGeo.rotateX(-Math.PI / 2);
     const sh = new THREE.Mesh(shGeo, this.assets.contactShadowMat);
@@ -379,24 +422,27 @@ export class EnemyManager {
     this.group.add(g);
 
     const hpMult = opts?.hpMultiplier ?? 1.0;
-    const maxHp =
+    const baseHp =
       kind === 'chorus'
-        ? Math.round(1150 * hpMult)
-        : kind === 'behemoth'
-          ? Math.round(740 * hpMult)
-          : kind === 'brute'
-            ? variant === 'war_mech'
-              ? 185
-              : 150
-            : kind === 'sentinel'
-              ? 96
-              : kind === 'spitter'
-                ? 80
-                : kind === 'infected_survivor'
-                  ? 110
-                  : 64;
+        ? 1150
+        : kind === 'architect_vane'
+          ? 880
+          : kind === 'behemoth'
+            ? 740
+            : kind === 'brute'
+              ? variant === 'war_mech'
+                ? 185
+                : 150
+              : kind === 'sentinel'
+                ? 96
+                : kind === 'spitter'
+                  ? 80
+                  : kind === 'infected_survivor'
+                    ? 110
+                    : 64;
+    const maxHp = Math.max(12, Math.round(baseHp * hpMult));
 
-    const maxPoise = isBoss ? 180 : kind === 'brute' ? 75 : 35;
+    const maxPoise = kind === 'architect_vane' ? 140 : isBoss ? 180 : kind === 'brute' ? 75 : 35;
 
     let telegraphRing: THREE.Mesh | null = null;
     if (kind === 'brute' || isBoss) {
@@ -434,45 +480,51 @@ export class EnemyManager {
       poise: maxPoise,
       maxPoise,
       staggerTimer: 0,
-      radius: isBoss ? 3.0 : kind === 'brute' ? 1.2 : 0.78,
+      radius: kind === 'architect_vane' ? 1.15 : isBoss ? 3.0 : kind === 'brute' ? 1.2 : 0.78,
       speed:
-        kind === 'chorus'
-          ? 5.0
-          : kind === 'behemoth'
-            ? 4.4
-            : kind === 'brute'
-              ? 4.8
-              : kind === 'sentinel'
-                ? variant === 'swarm_drone'
-                  ? 5.4
-                  : 3.9
-                : kind === 'spitter'
-                  ? 5.8
-                  : variant === 'magma_hound' || variant === 'apex_raptor'
-                    ? 8.8
-                    : 7.7,
+        kind === 'architect_vane'
+          ? 7.2
+          : kind === 'chorus'
+            ? 5.0
+            : kind === 'behemoth'
+              ? 4.4
+              : kind === 'brute'
+                ? 4.8
+                : kind === 'sentinel'
+                  ? variant === 'swarm_drone'
+                    ? 5.4
+                    : 3.9
+                  : kind === 'spitter'
+                    ? 5.8
+                    : variant === 'magma_hound' || variant === 'apex_raptor'
+                      ? 8.8
+                      : 7.7,
       damage:
         kind === 'chorus'
           ? 28
-          : kind === 'behemoth'
-            ? 25
-            : kind === 'brute'
-              ? 18
-              : kind === 'sentinel'
-                ? 13
-                : kind === 'spitter'
-                  ? 12
-                  : 11,
+          : kind === 'architect_vane'
+            ? 24
+            : kind === 'behemoth'
+              ? 25
+              : kind === 'brute'
+                ? 18
+                : kind === 'sentinel'
+                  ? 13
+                  : kind === 'spitter'
+                    ? 12
+                    : 11,
       infectionGain:
         kind === 'chorus'
           ? 24
-          : kind === 'behemoth'
-            ? 20
-            : kind === 'spitter' || kind === 'infected_survivor'
-              ? 17
-              : kind === 'brute'
-                ? 14
-                : 10,
+          : kind === 'architect_vane'
+            ? 14
+            : kind === 'behemoth'
+              ? 20
+              : kind === 'spitter' || kind === 'infected_survivor'
+                ? 17
+                : kind === 'brute'
+                  ? 14
+                  : 10,
       attackCooldown: 1.0 + Math.random() * 0.8,
       attackWindup: 0,
       specialCooldown: 5.5 + Math.random() * 2.0,
@@ -609,7 +661,7 @@ export class EnemyManager {
     if (unit.staggerTimer <= 0) {
       unit.poise -= poiseDamage;
       if (unit.poise <= 0) {
-        unit.staggerTimer = unit.kind === 'behemoth' || unit.kind === 'chorus' ? 2.8 : 2.6;
+        unit.staggerTimer = isBossKind(unit.kind) ? 2.8 : 2.6;
         unit.poise = unit.maxPoise;
         unit.guarding = false;
         unit.attackWindup = 0;
@@ -626,12 +678,11 @@ export class EnemyManager {
     }
 
     if (knockbackDir && knockbackForce > 0) {
-      const resist =
-        unit.kind === 'behemoth' || unit.kind === 'chorus'
-          ? 0.15
-          : unit.kind === 'brute'
-            ? 0.45
-            : 1.0;
+      const resist = isBossKind(unit.kind)
+        ? 0.15
+        : unit.kind === 'brute'
+          ? 0.45
+          : 1.0;
       unit.vel.addScaledVector(knockbackDir, knockbackForce * resist);
     }
 
@@ -651,7 +702,7 @@ export class EnemyManager {
     let bestDist = maxDist;
     for (const e of this.enemies) {
       if (e.dead || e.kind === 'infected_survivor' || e.staggerTimer <= 0) continue;
-      const isBoss = e.kind === 'behemoth' || e.kind === 'chorus';
+      const isBoss = isBossKind(e.kind);
       if (isBoss && e.hp > e.maxHp * 0.2) continue;
       const d = Math.hypot(e.pos.x - playerPos.x, e.pos.z - playerPos.z);
       if (d < bestDist + e.radius * 0.4) {
@@ -663,7 +714,7 @@ export class EnemyManager {
   }
 
   public getBoss(): EnemyUnit | null {
-    return this.enemies.find((e) => (e.kind === 'behemoth' || e.kind === 'chorus') && !e.dead) ?? null;
+    return this.enemies.find((e) => isBossKind(e.kind) && !e.dead) ?? null;
   }
 
   public getEnemyById(id: number): EnemyUnit | undefined {
@@ -751,15 +802,20 @@ export class EnemyManager {
     obstacles: ObstacleCylinder[],
     arenaHalf: number,
     callbacks: BossCallbacks,
-    getGroundY?: (x: number, z: number) => number
+    getGroundY?: (x: number, z: number) => number,
+    difficulty?: { damageMult: number; aggression: number; maxAttackers: number }
   ): void {
+    const dmgMult = difficulty?.damageMult ?? 1.0;
+    const aggr = difficulty?.aggression ?? 1.0;
+    const maxAtk = difficulty?.maxAttackers ?? 2;
+
     // Update Symbiote corruption / magma pools
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const p = this.pools[i];
       p.ttl -= dt;
       const dist = Math.hypot(playerPos.x - p.pos.x, playerPos.z - p.pos.z);
       if (dist < p.radius && playerPos.y < 1.0) {
-        callbacks.onPlayerHit(7 * dt, 16 * dt, false);
+        callbacks.onPlayerHit(7 * dmgMult * dt, 16 * dt, false);
       }
       if (p.ttl <= 0) {
         this.group.remove(p.mesh);
@@ -781,7 +837,7 @@ export class EnemyManager {
 
       const dPlayer = Math.hypot(pr.pos.x - playerPos.x, pr.pos.z - playerPos.z);
       if (dPlayer < 1.05 && Math.abs(pr.pos.y - (playerPos.y + 1.1)) < 1.2) {
-        callbacks.onPlayerHit(pr.damage, pr.infection, false, pr.oxygenDrain);
+        callbacks.onPlayerHit(Math.round(pr.damage * dmgMult), pr.infection, false, pr.oxygenDrain);
         pr.ttl = 0;
       }
       if (pr.ttl <= 0 || pr.pos.y < 0.1) {
@@ -791,7 +847,7 @@ export class EnemyManager {
       }
     }
 
-    let attackTokens = 2;
+    let attackTokens = maxAtk;
 
     // Update Enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -859,7 +915,7 @@ export class EnemyManager {
 
       if (e.liftedTimer > 0) {
         e.liftedTimer -= dt;
-        const targetY = groundY + (e.kind === 'behemoth' || e.kind === 'chorus' ? 2.0 : 4.2);
+        const targetY = groundY + (isBossKind(e.kind) ? 2.0 : 4.2);
         e.pos.y = THREE.MathUtils.lerp(e.pos.y, targetY, Math.min(1, dt * 5));
         e.model.rotation.x = Math.sin(e.liftedTimer * 7) * 0.25;
         if (e.liftedTimer <= 0) {
@@ -875,7 +931,7 @@ export class EnemyManager {
         e.pos.y += e.vel.y * dt;
         if (e.pos.y <= groundY) {
           if (e.vel.y < -12) {
-            this.damageEnemy(e, e.kind === 'behemoth' || e.kind === 'chorus' ? 52 : 36, undefined, 0, 28);
+            this.damageEnemy(e, isBossKind(e.kind) ? 52 : 36, undefined, 0, 28);
             if (e.dead) continue;
           }
           e.pos.y = groundY;
@@ -885,10 +941,24 @@ export class EnemyManager {
         e.pos.y = THREE.MathUtils.lerp(e.pos.y, groundY, Math.min(1, dt * 14));
       }
 
-      const isBoss = e.kind === 'behemoth' || e.kind === 'chorus';
+      const isBoss = isBossKind(e.kind);
 
       // Boss Phase Transitions
-      if (isBoss && !e.phase2Triggered && e.hp < e.maxHp * 0.55) {
+      if (e.kind === 'architect_vane' && !e.phase2Triggered && e.hp < e.maxHp * 0.65) {
+        e.phase2Triggered = true;
+        e.speed *= 1.18;
+        callbacks.onBossPhase2(
+          e.pos.clone(),
+          'DR. JULIAN VANE: "You fight for eight fragments, Kael—I am fighting for the whole!"'
+        );
+      } else if (e.kind === 'architect_vane' && !e.phase3Triggered && e.hp < e.maxHp * 0.3) {
+        e.phase3Triggered = true;
+        e.speed *= 1.14;
+        callbacks.onBossPhase2(
+          e.pos.clone(),
+          'DR. JULIAN VANE: "Forgive me, Kael... Elena is waiting on the other side of the seam!"'
+        );
+      } else if (isBoss && !e.phase2Triggered && e.hp < e.maxHp * 0.55) {
         e.phase2Triggered = true;
         e.speed *= 1.24;
         callbacks.onBossPhase2(e.pos.clone(), `${e.bossName ?? 'APEX BOSS'} ENRAGED — PHASE 2!`);
@@ -910,29 +980,38 @@ export class EnemyManager {
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       e.model.rotation.y += yawDiff * Math.min(1, edt * 7);
 
-      e.attackCooldown = Math.max(0, e.attackCooldown - edt);
-      e.specialCooldown = Math.max(0, e.specialCooldown - edt);
-      e.blinkCooldown = Math.max(0, e.blinkCooldown - edt);
+      e.attackCooldown = Math.max(0, e.attackCooldown - edt * aggr);
+      e.specialCooldown = Math.max(0, e.specialCooldown - edt * aggr);
+      e.blinkCooldown = Math.max(0, e.blinkCooldown - edt * aggr);
 
-      // Variant Special Mobility (Frost Wraith / Void Phantom blink, Magma Hound fire trail)
+      // Variant & Architect Vane Special Mobility (dimensional step!)
       if (
-        !isBoss &&
-        (e.variant === 'frost_wraith' || e.variant === 'void_phantom') &&
+        (e.kind === 'architect_vane' || (!isBoss && (e.variant === 'frost_wraith' || e.variant === 'void_phantom'))) &&
         e.blinkCooldown <= 0 &&
-        dist > 6 &&
-        dist < 22
+        dist > (e.kind === 'architect_vane' ? 7.5 : 6) &&
+        dist < 26
       ) {
-        e.blinkCooldown = 4.8;
+        e.blinkCooldown = e.kind === 'architect_vane' ? (e.phase2Triggered ? 3.4 : 4.8) : 4.8;
         const side = Math.random() < 0.5 ? 1 : -1;
-        e.pos.x = THREE.MathUtils.clamp(playerPos.x + perp.x * 4.5 * side - dir.x * 3.5, -arenaHalf, arenaHalf);
-        e.pos.z = THREE.MathUtils.clamp(playerPos.z + perp.z * 4.5 * side - dir.z * 3.5, -arenaHalf, arenaHalf);
+        e.pos.x = THREE.MathUtils.clamp(playerPos.x + perp.x * 4.2 * side - dir.x * 3.2, -arenaHalf, arenaHalf);
+        e.pos.z = THREE.MathUtils.clamp(playerPos.z + perp.z * 4.2 * side - dir.z * 3.2, -arenaHalf, arenaHalf);
+        if (e.kind === 'architect_vane') {
+          callbacks.onBossSlam(e.pos.clone(), 4.2, 0xff3b7d);
+        }
       }
 
       // Unique World Boss Signature Attacks!
       if (isBoss && e.specialCooldown <= 0 && dist < 44) {
-        e.specialCooldown = e.phase2Triggered ? 6.2 : 8.2;
+        e.specialCooldown = e.phase2Triggered ? 6.0 : 8.0;
         const bWorld = e.bossWorldId ?? (e.kind === 'chorus' ? 'chorus' : 'impact');
-        if (bWorld === 'whiteout') {
+        if (e.kind === 'architect_vane') {
+          callbacks.onBossSignature?.({
+            type: e.phase3Triggered ? 'chorus_rift' : e.phase2Triggered ? 'gravity_reverse' : 'artillery',
+            pos: e.pos.clone(),
+            targetPos: playerPos.clone(),
+            color: 0xff3b7d,
+          });
+        } else if (bWorld === 'whiteout') {
           callbacks.onBossSignature?.({
             type: 'ice_spikes',
             pos: e.pos.clone(),
@@ -1031,13 +1110,14 @@ export class EnemyManager {
           e.attackCooldown = e.variant === 'swarm_drone' ? 1.45 : e.kind === 'sentinel' ? 2.0 : 2.3;
         }
       } else {
-        const attackRange = isBoss ? 9.2 : e.kind === 'brute' ? 3.8 : 2.4;
+        const attackRange =
+          e.kind === 'architect_vane' ? 4.4 : isBoss ? 9.2 : e.kind === 'brute' ? 3.8 : 2.4;
 
         if (e.attackWindup > 0) {
           e.attackWindup -= edt;
           if (e.telegraphRing) {
             e.telegraphRing.visible = true;
-            const slamRadius = isBoss ? 12.0 : 5.0;
+            const slamRadius = e.kind === 'architect_vane' ? 6.5 : isBoss ? 12.0 : 5.0;
             e.telegraphRing.position.set(e.pos.x, groundY + 0.09, e.pos.z);
             e.telegraphRing.scale.set(slamRadius, slamRadius, 1);
           }
@@ -1049,18 +1129,22 @@ export class EnemyManager {
           if (e.attackWindup <= 0) {
             if (e.telegraphRing) e.telegraphRing.visible = false;
             if (isBoss) {
-              const slamRad = 12.0;
+              const slamRad = e.kind === 'architect_vane' ? 6.5 : 12.0;
               callbacks.onBossSlam(e.pos.clone(), slamRad, e.bossTint);
-              const poolPos = e.pos.clone().addScaledVector(dir, Math.min(dist, 9));
-              this.spawnCorruptionPool(poolPos, 3.8, 7.5, e.bossTint);
-              if (e.phase2Triggered) {
+              if (e.kind !== 'architect_vane') {
+                const poolPos = e.pos.clone().addScaledVector(dir, Math.min(dist, 9));
+                this.spawnCorruptionPool(poolPos, 3.8, 7.5, e.bossTint);
+              } else {
+                e.vel.addScaledVector(dir, 10.5);
+              }
+              if (e.phase2Triggered || e.kind === 'architect_vane') {
                 const count = e.phase3Triggered ? 2 : 1;
                 for (let b = -count; b <= count; b++) {
                   const spreadDir = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), b * 0.28);
                   this.spawnProjectile(
-                    new THREE.Vector3(e.pos.x, 2.8, e.pos.z),
+                    new THREE.Vector3(e.pos.x, e.kind === 'architect_vane' ? 1.55 : 2.8, e.pos.z),
                     e.pos.clone().addScaledVector(spreadDir, 18).setY(1.1),
-                    20,
+                    e.kind === 'architect_vane' ? 23 : 20,
                     16,
                     12,
                     e.bossTint
@@ -1068,13 +1152,19 @@ export class EnemyManager {
                 }
               }
               if (dist < slamRad && playerPos.y < 1.8) {
-                callbacks.onPlayerHit(e.damage, e.infectionGain, true);
+                callbacks.onPlayerHit(Math.round(e.damage * dmgMult), e.infectionGain, true);
               }
-              e.attackCooldown = e.phase2Triggered ? 2.0 : 2.8;
+              e.attackCooldown = e.kind === 'architect_vane'
+                ? e.phase2Triggered
+                  ? 1.55
+                  : 2.1
+                : e.phase2Triggered
+                  ? 2.0
+                  : 2.8;
             } else if (e.kind === 'brute') {
               callbacks.onBossSlam(e.pos.clone(), 5.0, e.bossTint);
               if (dist < 5.0 && playerPos.y < 1.4) {
-                callbacks.onPlayerHit(e.damage, e.infectionGain, true);
+                callbacks.onPlayerHit(Math.round(e.damage * dmgMult), e.infectionGain, true);
               }
               e.recoveryTimer = 0.85;
               e.attackCooldown = 2.4;
@@ -1082,26 +1172,31 @@ export class EnemyManager {
           }
         } else if (e.recoveryTimer <= 0) {
           if (e.telegraphRing) e.telegraphRing.visible = false;
-          e.guarding = e.kind === 'brute' && dist > 3.6 && dist < 12 && e.attackCooldown > 0.6;
+          e.guarding =
+            (e.kind === 'brute' || e.kind === 'architect_vane') &&
+            dist > 3.6 &&
+            dist < 12 &&
+            e.attackCooldown > 0.6;
           if (e.guarding) {
             if (e.armL) e.armL.rotation.x = -1.35;
             if (e.armR) e.armR.rotation.x = -1.35;
           }
 
           if (
-            e.kind === 'stalker' &&
+            (e.kind === 'stalker' || e.kind === 'architect_vane') &&
             e.hitFlashTimer > 0.08 &&
             e.evadeCooldown <= 0 &&
             dist < 6.5
           ) {
-            e.evadeCooldown = 3.8;
+            e.evadeCooldown = e.kind === 'architect_vane' ? 3.1 : 3.8;
             e.strafeSign *= -1;
             e.vel.addScaledVector(perp, 11.5);
           }
 
           if (dist > attackRange * 0.85) {
             const flankWeight =
-              (e.kind === 'stalker' || e.kind === 'infected_survivor') && dist < 12
+              (e.kind === 'stalker' || e.kind === 'infected_survivor' || e.kind === 'architect_vane') &&
+              dist < 12
                 ? attackTokens <= 0
                   ? 0.95
                   : 0.42
@@ -1110,7 +1205,7 @@ export class EnemyManager {
             const moveMult = e.guarding ? 0.65 : 1.0;
             e.pos.x += (dir.x * forwardWeight + perp.x * flankWeight) * e.speed * moveMult * edt;
             e.pos.z += (dir.z * forwardWeight + perp.z * flankWeight) * e.speed * moveMult * edt;
-            e.walkPhase += edt * (e.kind === 'stalker' ? 12 : 6.5);
+            e.walkPhase += edt * (e.kind === 'stalker' || e.kind === 'architect_vane' ? 11 : 6.5);
             const sw = Math.sin(e.walkPhase) * 0.55;
             if (e.kind !== 'chorus') {
               if (e.legL) e.legL.rotation.x = sw;
@@ -1127,7 +1222,7 @@ export class EnemyManager {
             e.guarding = false;
             if (e.kind === 'stalker' || e.kind === 'infected_survivor') {
               callbacks.onPlayerHit(
-                e.damage,
+                Math.round(e.damage * dmgMult),
                 e.infectionGain,
                 false,
                 e.variant === 'abyss_leech' ? 12 : 0
@@ -1139,7 +1234,7 @@ export class EnemyManager {
               e.attackCooldown = 1.35;
               if (e.armR) e.armR.rotation.x = -1.6;
             } else {
-              e.attackWindup = isBoss ? 0.92 : 0.72;
+              e.attackWindup = e.kind === 'architect_vane' ? 0.62 : isBoss ? 0.92 : 0.72;
               callbacks.onEnemyRoar(isBoss);
             }
           }

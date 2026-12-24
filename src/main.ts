@@ -18,6 +18,7 @@ import {
   DEFAULT_KEY_BINDINGS,
   DEFAULT_REALM_ZERO_BLUEPRINT,
   DEFAULT_SAVE,
+  DIFFICULTY_PROFILES,
   WORLDS,
 } from './core/data.js';
 import { loadAllAssets, type LoadedAssets } from './core/assets.js';
@@ -880,11 +881,17 @@ class AfterzeroGame {
     }
   }
 
+  private getDifficulty() {
+    return DIFFICULTY_PROFILES[this.save.settings.difficulty ?? 'normal'];
+  }
+
   private applySettings(s: GameSettings): void {
     this.sound.setMuted(s.muted);
     this.sound.setVolumes(s.bgmVolume, s.sfxVolume);
     this.camera.fov = THREE.MathUtils.clamp(s.fov + this.currentFovOffset, 48, 95);
     this.camera.updateProjectionMatrix();
+    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(s.brightness ?? 1.02, 0.72, 1.4);
+    this.hud?.applyAccessibilitySettings(s);
 
     if (!this.isSoftwareGl) {
       const prMap = { low: 0.75, medium: 1.0, high: 1.35, ultra: Math.min(window.devicePixelRatio || 1.5, 2) };
@@ -1385,22 +1392,110 @@ class AfterzeroGame {
     this.sound.setWorldAudio('haven');
     this.sound.playStinger('chapter');
     this.enterWorld('haven', true);
+    this.missionPhase = 'prologue_training';
     this.tutorialStepIndex = 0;
+    this.player.resetForWorld(new THREE.Vector3(0, 0, 26), this.save.evolutionPath, true);
     this.playCutsceneSequence(
-      'PROLOGUE: THE BEGINNING OF THE FRACTURE',
-      'HELIX ARRAY // DAY ZERO',
-      PROLOGUE_BEATS,
+      'PROLOGUE: THE FIRST FRACTURE',
+      'LAST HAVEN // DAY ZERO ANOMALY',
+      PROLOGUE_BEATS.slice(0, 3),
       () => {
-        this.save.prologueCompleted = true;
-        if (this.save.campaignChapter < 1) {
-          this.save.campaignChapter = 1;
-          this.save.campaignStep = 'arrival';
-          this.save.activeCampaignWorld = 'impact';
-        }
-        void this.persistSave();
-        this.hud.setSaveData(this.save);
-        // Seamless transition straight from Prologue into Dimension 1: IMPACT!
-        this.initiatePortalTransit('impact');
+        this.missionPhase = 'prologue_training';
+        this.hud.queueComms(
+          [
+            {
+              speaker: 'DR. LYRA CHEN',
+              line: 'Kael, the central Fracture Core just spiked on an encrypted pre-collapse frequency. Walk north to the Core Console and press [E] to run a manual diagnostic!',
+            },
+            {
+              speaker: 'COMMANDER ELIAS VANCE',
+              line: 'Stay sharp—use [WASD] to move and move your mouse to look around. Something is pushing back from the other side of the seam.',
+            },
+          ],
+          5.6
+        );
+        this.hud.setGuidedTip('PROLOGUE: Walk to the Fracture Core Console ahead and press [E] to inspect');
+        this.syncWindowState();
+      }
+    );
+  }
+
+  private triggerPrologueBreach(): void {
+    if (this.missionPhase !== 'prologue_training') return;
+    this.missionPhase = 'prologue_breach';
+    this.sound.playStinger('fracture_event');
+    this.cinematicPass?.setFractureWarp(0.88);
+    this.camShake = Math.max(this.camShake, 0.45);
+    this.vfx.emitBurst(this.havenWorld.coreConsolePos.clone().setY(2.0), 0xff3b7d, 26);
+
+    const diff = this.getDifficulty();
+    this.enemies.clear();
+    this.enemies.spawn('stalker', new THREE.Vector3(-8.5, 0, 6.5), {
+      variant: 'standard',
+      hpMultiplier: 0.72 * diff.enemyHpMult,
+    });
+    this.enemies.spawn('stalker', new THREE.Vector3(8.5, 0, 6.5), {
+      variant: 'standard',
+      hpMultiplier: 0.72 * diff.enemyHpMult,
+    });
+    this.sound.setCombatIntensity(0.85);
+    this.hud.showAlert('CONTAINMENT BREACH IN LAST HAVEN — REPEL THE BREACH STALKERS!', 4.0);
+    this.hud.queueComms(
+      [
+        {
+          speaker: 'DR. LYRA CHEN',
+          line: 'Containment just tore open! Two Breach Stalkers crossed directly through the Core—defend yourself, Kael!',
+        },
+        {
+          speaker: 'MARA OKAFOR',
+          line: 'Left-click for melee combos, right-click for your Rift Carbine, [V] to dodge, or press [1] / [3] for Fracture abilities!',
+        },
+      ],
+      5.4
+    );
+    this.hud.setGuidedTip('COMBAT: [LMB] Light Melee • [Shift+LMB] Heavy • [RMB] Carbine • [V] Dodge • [1/3] Fracture');
+    this.syncWindowState();
+  }
+
+  private completePrologueBreach(): void {
+    this.missionPhase = 'prologue_evidence';
+    this.sound.setCombatIntensity(0);
+    this.sound.playStinger('objective');
+    this.awardXpAndScore(220, 450, 80, 25);
+    this.save.prologueCompleted = true;
+    if (this.save.campaignChapter < 1) {
+      this.save.campaignChapter = 1;
+      this.save.campaignStep = 'arrival';
+      this.save.activeCampaignWorld = 'impact';
+    }
+    this.hud.setSaveData(this.save);
+    void this.persistSave();
+
+    const discoveryBeats = PROLOGUE_BEATS.slice(3);
+    const beatsToPlay: CutsceneBeat[] =
+      discoveryBeats.length > 0
+        ? discoveryBeats
+        : [
+            {
+              speaker: 'DR. LYRA CHEN',
+              line: 'Wait—that breach wasn’t random! Embedded inside the Rift harmonic is an encrypted Helix Band-Zero handshake... signed ARCHITECT 01.',
+              cameraHint: 'hero_closeup',
+            },
+            {
+              speaker: 'ENCRYPTED TRANSMISSION — DR. JULIAN VANE',
+              line: 'Hello, Kael. You survived Chamber Zero because I pulled you clear. If you want to understand why eight worlds are falling—step through the North Gate into Impact.',
+              cameraHint: 'landmark_pan',
+            },
+          ];
+
+    this.playCutsceneSequence(
+      'PROLOGUE: ARCHITECT 01',
+      'BAND-ZERO INTERCEPT // LAST HAVEN',
+      beatsToPlay,
+      () => {
+        this.hud.showAlert('PROLOGUE COMPLETE — HEAD TO THE GRAND NORTH GATEHOUSE FOR DIMENSION 1: IMPACT!', 4.6);
+        this.hud.setGuidedTip('PROLOGUE FINALE: Walk north to the Grand Gatehouse [E] to enter Dimension 1: Impact');
+        this.syncWindowState();
       }
     );
   }
@@ -1498,6 +1593,7 @@ class AfterzeroGame {
     // Only Room Host (or solo player) spawns world AI enemies on terrain height
     const isAuthority = !this.multiplayer.isConnected() || this.multiplayer.isHost();
     if (isAuthority) {
+      const diff = this.getDifficulty();
       const variant = getVariantForWorld(dimId);
       const roster = this.getWorldEnemyRoster(dimId);
       const spawnCoords: Array<[number, number]> = [
@@ -1509,7 +1605,10 @@ class AfterzeroGame {
       roster.forEach((kind, idx) => {
         const [sx, sz] = spawnCoords[idx % spawnCoords.length];
         const sy = this.dimensionWorld!.getGroundY(sx, sz);
-        this.enemies.spawn(kind, new THREE.Vector3(sx, sy, sz), { variant });
+        this.enemies.spawn(kind, new THREE.Vector3(sx, sy, sz), {
+          variant,
+          hpMultiplier: diff.enemyHpMult,
+        });
       });
       // Spawn 2 Infected Survivors in worlds with Rescue side missions (or Extinction/Impact!)
       const hasRescue = this.getActiveSideMissionsForWorld(dimId).some((m) => m.kind === 'rescue');
@@ -1517,12 +1616,12 @@ class AfterzeroGame {
         this.enemies.spawn(
           'infected_survivor',
           new THREE.Vector3(-22, this.dimensionWorld.getGroundY(-22, 12), 12),
-          { variant }
+          { variant, hpMultiplier: diff.enemyHpMult }
         );
         this.enemies.spawn(
           'infected_survivor',
           new THREE.Vector3(24, this.dimensionWorld.getGroundY(24, 12), 12),
-          { variant }
+          { variant, hpMultiplier: diff.enemyHpMult }
         );
       }
     }
@@ -1692,6 +1791,7 @@ class AfterzeroGame {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(beat.line);
         utter.rate = 1.04;
+        utter.volume = THREE.MathUtils.clamp(this.save.settings.dialogueVolume ?? 0.85, 0, 1);
         window.speechSynthesis.speak(utter);
       } catch {
         // ignore speech errors
@@ -1859,8 +1959,9 @@ class AfterzeroGame {
       crate.mesh.visible = false;
       this.sound.playPickup();
       if (crate.rewardKind === 'med') {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
-        this.spawnWorldFloatingText(crate.pos, '+25 HP • SUPPLY CRATE', '#32f59b', true);
+        const heal = Math.round(25 * this.getDifficulty().recoveryMult);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        this.spawnWorldFloatingText(crate.pos, `+${heal} HP • SUPPLY CRATE`, '#32f59b', true);
       } else if (crate.rewardKind === 'energy') {
         this.player.energy = Math.min(100, this.player.energy + 35);
         this.spawnWorldFloatingText(crate.pos, '+35 ENERGY • SUPPLY CRATE', '#2de2ff', true);
@@ -1900,7 +2001,12 @@ class AfterzeroGame {
       }
     }
 
-    if (this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode)) {
+    const combatActive = Boolean(
+      this.dimensionWorld ||
+        (this.realmZeroWorld && this.rzPlayMode) ||
+        (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+    );
+    if (combatActive) {
       for (const e of this.enemies.enemies) {
         if (e.dead) continue;
         const dist = Math.hypot(e.pos.x - attackCenter.x, e.pos.z - attackCenter.z);
@@ -1919,13 +2025,14 @@ class AfterzeroGame {
     this.sound.playParry();
     this.hitstopTimer = 0.085;
     this.camShake = 0.3;
-    const isBoss = target.kind === 'behemoth' || target.kind === 'chorus';
+    const isBoss = target.kind === 'behemoth' || target.kind === 'chorus' || target.kind === 'architect_vane';
     const dmg = isBoss ? Math.max(220, target.hp + 20) : target.maxHp + 50;
     const fwd = this.player.getForwardDirection();
     this.applyEnemyDamageWithNet(target, dmg, fwd, 12, 120, true, true);
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 22);
+    const heal = Math.round(22 * this.getDifficulty().recoveryMult);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
     this.player.energy = Math.min(100, this.player.energy + 20);
-    this.spawnWorldFloatingText(target.pos, 'EXECUTION FINISHER! +22 HP', '#ffd24c', true);
+    this.spawnWorldFloatingText(target.pos, `EXECUTION FINISHER! +${heal} HP`, '#ffd24c', true);
   }
 
   private markGuidedTipSeen(tipId: string): void {
@@ -2000,13 +2107,17 @@ class AfterzeroGame {
     }
 
     // Check hits against Enemies
-    if (this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode)) {
+    if (
+      this.dimensionWorld ||
+      (this.realmZeroWorld && this.rzPlayMode) ||
+      (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+    ) {
       for (const e of this.enemies.enemies) {
         if (e.dead) continue;
         const dist = Math.hypot(e.pos.x - attackCenter.x, e.pos.z - attackCenter.z);
         if (dist < e.radius + (isFinisher ? 3.5 : 3.0)) {
           const isBossCrit =
-            (e.kind === 'behemoth' || e.kind === 'chorus') &&
+            (e.kind === 'behemoth' || e.kind === 'chorus' || e.kind === 'architect_vane') &&
             (this.player.pos.y > 0.7 || e.liftedTimer > 0 || e.staggerTimer > 0);
           const dmg = isBossCrit ? baseDmg * 1.85 : baseDmg;
           this.applyEnemyDamageWithNet(e, dmg, fwd, isFinisher ? 13 : 9, isFinisher ? 32 : 16, isBossCrit || isFinisher);
@@ -2118,7 +2229,11 @@ class AfterzeroGame {
       }
 
       // Enemies hit test (supports piercing Rail Lance!)
-      if (this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode)) {
+      if (
+        this.dimensionWorld ||
+        (this.realmZeroWorld && this.rzPlayMode) ||
+        (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+      ) {
         const hits: Array<{ enemy: EnemyUnit; dist: number; point: THREE.Vector3 }> = [];
         for (const e of this.enemies.enemies) {
           if (e.dead) continue;
@@ -2201,7 +2316,11 @@ class AfterzeroGame {
   public castAbility(slot: number): boolean {
     if (this.screen !== 'playing' || this.hud.isDialogueOpen() || this.hud.isModalOpen()) return false;
     const debris = this.getActiveDebris();
-    const combatActive = Boolean(this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode));
+    const combatActive = Boolean(
+      this.dimensionWorld ||
+        (this.realmZeroWorld && this.rzPlayMode) ||
+        (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+    );
 
     const ok = this.abilities.cast(
       slot,
@@ -2262,7 +2381,11 @@ class AfterzeroGame {
 
     const stats = res.stats;
     const fwd = this.player.getForwardDirection();
-    const combatActive = Boolean(this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode));
+    const combatActive = Boolean(
+      this.dimensionWorld ||
+        (this.realmZeroWorld && this.rzPlayMode) ||
+        (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+    );
     this.sound.playSymbioteAbility((slotIdx + 1) as 1 | 2 | 3 | 4);
     this.cinematicPass?.setFractureWarp(0.65);
 
@@ -2483,10 +2606,11 @@ class AfterzeroGame {
       return;
     }
     this.save.medInjectors--;
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 60);
+    const healAmt = Math.round(60 * this.getDifficulty().recoveryMult);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
     this.sound.playCure();
     this.vfx.emitBurst(this.player.pos, 0x32f59b, 14);
-    this.spawnWorldFloatingText(this.player.pos, '+60 HP', '#32f59b', true);
+    this.spawnWorldFloatingText(this.player.pos, `+${healAmt} HP`, '#32f59b', true);
     this.hud.setSaveData(this.save);
     void this.persistSave();
   }
@@ -2520,7 +2644,15 @@ class AfterzeroGame {
   }
 
   private handleEnemyKilled(kind: string, pos: THREE.Vector3): void {
-    this.vfx.emitBurst(pos, kind === 'behemoth' || kind === 'chorus' ? 0x32f59b : 0xff2e5b, kind === 'behemoth' || kind === 'chorus' ? 36 : 14);
+    const isAnyBoss = kind === 'behemoth' || kind === 'chorus' || kind === 'architect_vane';
+    this.vfx.emitBurst(pos, isAnyBoss ? 0x32f59b : 0xff2e5b, isAnyBoss ? 36 : 14);
+
+    if (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach') {
+      if (this.enemies.getAliveCount() === 0) {
+        this.completePrologueBreach();
+      }
+      return;
+    }
 
     if (kind === 'chorus') {
       // TRUE FINAL BOSS DEFEATED — PLAY EARNED MULTI-BEAT CAMPAIGN ENDING!
@@ -2549,7 +2681,7 @@ class AfterzeroGame {
       return;
     }
 
-    if (kind === 'behemoth') {
+    if (kind === 'behemoth' || kind === 'architect_vane') {
       this.sound.setBossActive(false);
       this.save.bossesDefeated++;
       this.awardXpAndScore(650, 2500, 120, 40, 50);
@@ -2560,10 +2692,10 @@ class AfterzeroGame {
 
       const dimId = this.dimensionWorld?.worldId;
 
-      // WORLD 8 TWIST: Defeating OMEGA-ZERO breaks the quarantine and awakens THE CHORUS!
+      // CHAPTER 8 TWIST: Defeating Dr. Julian Vane breaks the Convergence seal and awakens THE CHORUS!
       if (dimId === 'singularity' && !this.multiplayer.isConnected()) {
         const outro = CHAPTER_OUTROS.singularity;
-        this.playCutsceneSequence('THE QUARANTINE BREAKS', 'OMEGA-ZERO FINAL TRANSMISSION', outro, () => {
+        this.playCutsceneSequence('JULIAN VANE FALLS — THE SEAM OPENS', 'SINGULARITY CHAMBER // CONVERGENCE', outro, () => {
           this.triggerChorusBoss();
         });
         return;
@@ -2655,22 +2787,52 @@ class AfterzeroGame {
 
   private triggerBossEncounter(): void {
     if (!this.dimensionWorld) return;
+    const dimId = this.dimensionWorld.worldId;
+    const preBoss = CHAPTER_NARRATIVES[dimId].preBossBeats;
+
+    if (dimId === 'singularity' && preBoss && preBoss.length > 0 && !this.multiplayer.isConnected()) {
+      this.playCutsceneSequence(
+        'DR. JULIAN VANE — ARCHITECT 01',
+        'CHAPTER 8 // THE CONVERGENCE CHAMBER',
+        preBoss,
+        () => this.spawnChapterBossNow()
+      );
+      return;
+    }
+
+    this.spawnChapterBossNow();
+  }
+
+  private spawnChapterBossNow(): void {
+    if (!this.dimensionWorld) return;
     this.missionPhase = 'impact_boss';
     const dimId = this.dimensionWorld.worldId;
     const atmo = this.dimensionWorld.atmosphere;
     const bossPos = this.dimensionWorld.craterCenter.clone();
     const worldIndex = WORLDS.find((w) => w.id === dimId)?.index ?? 1;
     const squadScale = this.multiplayer.isConnected() ? 1 + this.multiplayer.getRemotePlayers().length * 0.45 : 1;
+    const diff = this.getDifficulty();
 
     const isAuthority = !this.multiplayer.isConnected() || this.multiplayer.isHost();
     if (isAuthority) {
-      this.enemies.spawn('behemoth', bossPos, {
-        name: atmo.bossName,
-        bossWorldId: dimId,
-        tint: atmo.bossTint,
-        scale: atmo.bossScale,
-        hpMultiplier: (1 + (worldIndex - 1) * 0.14) * squadScale,
-      });
+      if (dimId === 'singularity') {
+        this.dimensionWorld.setFieldNpcVisible(false);
+        this.enemies.spawn('architect_vane', bossPos, {
+          name: 'DR. JULIAN VANE — ARCHITECT 01',
+          bossWorldId: 'singularity',
+          tint: 0xff3b7d,
+          scale: 1.08,
+          hpMultiplier: 1.15 * squadScale * diff.enemyHpMult,
+        });
+      } else {
+        this.enemies.spawn('behemoth', bossPos, {
+          name: atmo.bossName,
+          bossWorldId: dimId,
+          tint: atmo.bossTint,
+          scale: atmo.bossScale,
+          hpMultiplier: (1 + (worldIndex - 1) * 0.14) * squadScale * diff.enemyHpMult,
+        });
+      }
     }
 
     this.dimensionWorld.spawnShockwave(bossPos, atmo.bossTint, 22, 0.9);
@@ -2683,7 +2845,16 @@ class AfterzeroGame {
     const intro = BOSS_INTROS[dimId];
     this.bossIntroTimer = 3.0;
     this.bossIntroFocusPos.copy(bossPos);
-    this.hud.showBossIntro(intro.title, intro.epithet, intro.line.speaker, intro.line.line);
+    if (dimId === 'singularity') {
+      this.hud.showBossIntro(
+        'DR. JULIAN VANE',
+        'ARCHITECT 01 // MASTER OF THE FRACTURE',
+        'DR. JULIAN VANE',
+        'You fight for eight broken fragments, Kael. I am fighting to give humanity back its one unbroken Earth.'
+      );
+    } else {
+      this.hud.showBossIntro(intro.title, intro.epithet, intro.line.speaker, intro.line.line);
+    }
   }
 
   private triggerChorusBoss(): void {
@@ -2697,7 +2868,7 @@ class AfterzeroGame {
         bossWorldId: 'chorus',
         tint: 0xff1e6b,
         scale: 1.25,
-        hpMultiplier: 1.15,
+        hpMultiplier: 1.15 * this.getDifficulty().enemyHpMult,
       });
       this.dimensionWorld.spawnShockwave(bossPos, 0xff1e6b, 26, 1.0);
       this.sound.setBossActive(true);
@@ -2968,7 +3139,8 @@ class AfterzeroGame {
   }
 
   private handleIncomingPlayerDamage(dmg: number, inf: number, heavy: boolean, oxygenDrain = 0): void {
-    const filteredInf = this.symbiote.filterIncomingInfection(inf, this.save.evolutionPath);
+    const diff = this.getDifficulty();
+    const filteredInf = this.symbiote.filterIncomingInfection(inf * diff.infectionRateMult, this.save.evolutionPath);
     const outcome = this.player.takeDamage(dmg, filteredInf, this.save.evolutionPath);
 
     if (outcome === 'parried') {
@@ -3058,6 +3230,16 @@ class AfterzeroGame {
       this.cinematicPass.setSurge((this.player?.surgeTimer ?? 0) > 0 ? 1 : 0);
       this.cinematicPass.setUnderwater(this.activeWorld === 'drowning' ? 1 : 0);
       this.cinematicPass.setLetterbox(this.screen === 'cutscene' || this.bossIntroTimer > 0 ? 1 : 0);
+      const wantMotionBlur = this.save.settings.motionBlurEnabled
+        ? (this.player?.phaseTimer ?? 0) > 0
+          ? 1.0
+          : (this.player?.dodgeTimer ?? 0) > 0
+            ? 0.85
+            : this.player?.isSprinting
+              ? 0.52
+              : 0.0
+        : 0.0;
+      this.cinematicPass.setMotionBlur(wantMotionBlur);
       this.cinematicPass.update(dt, this.elapsed);
     }
 
@@ -3087,13 +3269,43 @@ class AfterzeroGame {
 
     if (this.screen === 'cutscene') {
       this.vfx.update(dt, this.player.pos, this.elapsed);
+      const beat = this.cutsceneQueue[this.cutsceneIdx];
+      const hint = beat?.cameraHint ?? 'orbit_high';
       const ang = this.elapsed * 0.22;
-      this.camera.position.set(
-        this.player.pos.x + Math.sin(ang) * 16,
-        this.player.pos.y + 8.5,
-        this.player.pos.z + Math.cos(ang) * 16
-      );
-      this.camera.lookAt(this.player.pos.x, this.player.pos.y + 2.2, this.player.pos.z - 8);
+
+      if (hint === 'villain_confront') {
+        const focus = this.dimensionWorld?.fieldNpcPos ?? this.dimensionWorld?.craterCenter ?? new THREE.Vector3(0, 1.5, 0);
+        const camPos = focus.clone().add(new THREE.Vector3(Math.sin(ang * 0.5) * 3.8 + 2.4, 2.05, 5.2));
+        this.camera.position.lerp(camPos, Math.min(1, dt * 4));
+        this.camera.lookAt(focus.x, focus.y + 1.55, focus.z);
+      } else if (hint === 'hero_closeup') {
+        const fwd = this.player.getForwardDirection();
+        const camPos = this.player.pos.clone().addScaledVector(fwd, 3.2).add(new THREE.Vector3(0.9, 1.85, 0));
+        this.camera.position.lerp(camPos, Math.min(1, dt * 4));
+        this.camera.lookAt(this.player.pos.x, this.player.pos.y + 1.55, this.player.pos.z);
+      } else if (hint === 'boss_reveal') {
+        const center = this.dimensionWorld?.craterCenter ?? new THREE.Vector3(0, 0, 0);
+        this.camera.position.set(
+          center.x + Math.sin(ang * 1.4) * 19,
+          center.y + 4.8,
+          center.z + Math.cos(ang * 1.4) * 19
+        );
+        this.camera.lookAt(center.x, center.y + 4.2, center.z);
+      } else if (hint === 'landmark_pan') {
+        this.camera.position.set(
+          this.player.pos.x + Math.sin(ang * 0.7) * 24,
+          this.player.pos.y + 12.0,
+          this.player.pos.z + 18
+        );
+        this.camera.lookAt(0, 8.5, -24);
+      } else {
+        this.camera.position.set(
+          this.player.pos.x + Math.sin(ang) * 16,
+          this.player.pos.y + 8.5,
+          this.player.pos.z + Math.cos(ang) * 16
+        );
+        this.camera.lookAt(this.player.pos.x, this.player.pos.y + 2.2, this.player.pos.z - 8);
+      }
       return;
     }
 
@@ -3244,7 +3456,11 @@ class AfterzeroGame {
       this.hud.showAlert(symUpdate.impulse.message, 2.6);
     }
 
-    const combatActive = Boolean(this.dimensionWorld || (this.realmZeroWorld && this.rzPlayMode));
+    const combatActive = Boolean(
+      this.dimensionWorld ||
+        (this.realmZeroWorld && this.rzPlayMode) ||
+        (this.activeWorld === 'haven' && this.missionPhase === 'prologue_breach')
+    );
     this.abilities.update(
       dt,
       this.player,
@@ -3289,7 +3505,37 @@ class AfterzeroGame {
       this.havenWorld.update(dt, this.elapsed, this.player.pos, stage, (sparkPos) => {
         this.vfx.emitBurst(sparkPos, 0xffaa38, 5, 4.2, 16, 0.48);
       });
-      this.sound.setCombatIntensity(0);
+      if (this.missionPhase === 'prologue_breach') {
+        const diff = this.getDifficulty();
+        this.sound.setCombatIntensity(0.85);
+        this.enemies.update(
+          dt,
+          this.player.pos,
+          this.camera.position,
+          this.abilities.getTimeSlowPos(),
+          this.havenWorld.obstacles,
+          this.havenWorld.arenaRadius - 4,
+          {
+            onPlayerHit: (dmg, inf, heavy, ox) => this.handleIncomingPlayerDamage(dmg, inf, heavy, ox),
+            onBossSlam: (pos, radius, col) => this.vfx.emitBurst(pos, col ?? 0xff3b7d, 16),
+            onBossPhase2: () => {},
+            onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
+          },
+          this.havenWorld.getGroundY,
+          {
+            damageMult: diff.enemyDamageMult * 0.85,
+            aggression: diff.enemyAggression,
+            maxAttackers: diff.maxSimultaneousAttackers,
+          }
+        );
+        // Never allow permanent death during the Prologue teaching fight — auto-surge recover at 15 HP
+        if (this.player.hp < 15) {
+          this.player.hp = 45;
+          this.hud.showAlert('EXO-RIG EMERGENCY STABILIZER ENGAGED!', 2.0);
+        }
+      } else {
+        this.sound.setCombatIntensity(0);
+      }
       this.sound.updateSpatialAmbience(
         this.player.pos.x,
         this.player.pos.z,
@@ -3325,18 +3571,26 @@ class AfterzeroGame {
       const distVault = this.player.pos.distanceTo(this.havenWorld.vaultForgePos);
 
       if (distCore < 3.8 && !this.hud.isModalOpen()) {
-        interactText = '[E] INSPECT FRACTURE CORE — RECHARGE ENERGY & STATUS';
-        this.currentInteractAction = () => {
-          this.player.energy = 100;
-          this.player.stamina = 100;
-          this.sound.playRelayStabilized();
-          this.vfx.emitBurst(this.havenWorld.coreConsolePos.clone().setY(1.8), 0x52f7ff, 18);
-          this.cinematicPass?.setFractureWarp(0.45);
-          this.hud.showAlert(
-            `FRACTURE CORE RESONANCE: ${this.save.completedWorlds.length}/8 WORLDS STABILIZED — EXO-RIG RECHARGED 100%`,
-            3.4
-          );
-        };
+        if (this.missionPhase === 'prologue_training') {
+          interactText = '[E] RUN MANUAL FRACTURE CORE DIAGNOSTIC (PROLOGUE)';
+          this.currentInteractAction = () => {
+            this.player.triggerInteractAnimation();
+            this.triggerPrologueBreach();
+          };
+        } else {
+          interactText = '[E] INSPECT FRACTURE CORE — RECHARGE ENERGY & STATUS';
+          this.currentInteractAction = () => {
+            this.player.energy = 100;
+            this.player.stamina = 100;
+            this.sound.playRelayStabilized();
+            this.vfx.emitBurst(this.havenWorld.coreConsolePos.clone().setY(1.8), 0x52f7ff, 18);
+            this.cinematicPass?.setFractureWarp(0.45);
+            this.hud.showAlert(
+              `FRACTURE CORE RESONANCE: ${this.save.completedWorlds.length}/8 WORLDS STABILIZED — EXO-RIG RECHARGED 100%`,
+              3.4
+            );
+          };
+        }
       } else if (distCmd < 4.2 && !this.hud.isDialogueOpen()) {
         interactText = '[E] TALK TO COMMANDER VANCE (COMMAND BASTION)';
         this.currentInteractAction = () => {
@@ -3396,21 +3650,31 @@ class AfterzeroGame {
             const dp = this.player.pos.distanceTo(p.pos);
             if (dp < 8.0) {
               showGatewayInspection = true;
+              const isPrologueExit = this.missionPhase === 'prologue_evidence';
+              const targetDest: WorldId = isPrologueExit ? 'impact' : p.worldId;
               this.hud.setGatewayInspection({
-                kicker: 'GRAND NORTH GATEHOUSE // TRANSIT ARCH',
-                title: 'THE MULTIVERSE HUB',
-                catastrophe: 'EIGHT-WORLD CONVERGENCE',
-                statusLabel: `${this.save.completedWorlds.length}/8 STABILIZED`,
-                cleared: this.save.completedWorlds.length >= 8,
-                description:
-                  'Enter the monumental suspended dimensional transit cathedral housing all eight apocalypse world gateways and the Realm Zero Architect Spire.',
-                accent: '#52f7ff',
+                kicker: isPrologueExit
+                  ? 'PROLOGUE COMPLETE // CHAPTER 1 GATEWAY'
+                  : 'GRAND NORTH GATEHOUSE // TRANSIT ARCH',
+                title: isPrologueExit ? 'DIMENSION 1 — IMPACT' : 'THE MULTIVERSE HUB',
+                catastrophe: isPrologueExit ? 'TRACE ARCHITECT 01’S SIGNAL' : 'EIGHT-WORLD CONVERGENCE',
+                statusLabel: isPrologueExit ? 'GATEWAY LOCKED ON' : `${this.save.completedWorlds.length}/8 STABILIZED`,
+                cleared: !isPrologueExit && this.save.completedWorlds.length >= 8,
+                description: isPrologueExit
+                  ? 'Step through the North Gatehouse to cross directly into Dimension 1: Impact and track Dr. Julian Vane’s Band-Zero signal.'
+                  : 'Enter the monumental suspended dimensional transit cathedral housing all eight apocalypse world gateways and the Realm Zero Architect Spire.',
+                accent: isPrologueExit ? '#ff8a2b' : '#52f7ff',
                 cta: '[E] OR STEP THROUGH TO TRANSIT',
               });
-              interactText = `[E] TRANSIT TO ${p.name}`;
-              this.currentInteractAction = () => this.initiatePortalTransit(p.worldId, p.pos);
-              if (dp < 2.25 && this.missionPhase !== 'prologue_training' && this.portalTransitTimer <= 0) {
-                this.initiatePortalTransit(p.worldId, p.pos);
+              interactText = isPrologueExit ? '[E] ENTER DIMENSION 1: IMPACT' : `[E] TRANSIT TO ${p.name}`;
+              this.currentInteractAction = () => this.initiatePortalTransit(targetDest, p.pos);
+              if (
+                dp < 2.25 &&
+                this.missionPhase !== 'prologue_training' &&
+                this.missionPhase !== 'prologue_breach' &&
+                this.portalTransitTimer <= 0
+              ) {
+                this.initiatePortalTransit(targetDest, p.pos);
               }
               break;
             }
@@ -3419,8 +3683,19 @@ class AfterzeroGame {
       }
 
       compassTargetPos =
-        this.missionPhase === 'prologue_training' ? this.havenWorld.commanderPos : this.havenWorld.portalPos;
-      compassLabel = this.missionPhase === 'prologue_training' ? 'VANCE' : 'MULTIVERSE HUB';
+        this.missionPhase === 'prologue_training'
+          ? this.havenWorld.coreConsolePos
+          : this.missionPhase === 'prologue_breach'
+            ? this.enemies.enemies.find((e) => !e.dead)?.pos ?? this.havenWorld.coreConsolePos
+            : this.havenWorld.portalPos;
+      compassLabel =
+        this.missionPhase === 'prologue_training'
+          ? 'CORE CONSOLE'
+          : this.missionPhase === 'prologue_breach'
+            ? 'BREACH STALKER'
+            : this.missionPhase === 'prologue_evidence'
+              ? 'IMPACT GATEWAY'
+              : 'MULTIVERSE HUB';
     } else if (this.activeWorld === 'multiverse_hub') {
       this.multiverseHub.update(dt, this.elapsed);
       this.sound.setCombatIntensity(0);
@@ -3635,12 +3910,16 @@ class AfterzeroGame {
           });
           interactText = `[E] ENTER GATEWAY → ${plan.nextDimensionName}`;
           const transitDest: WorldId = nextDim ?? 'haven';
-          this.currentInteractAction = () => {
+          const triggerChapterTransit = () => {
             this.player.triggerInteractAnimation();
+            if (this.multiplayer.isConnected() && this.multiplayer.isHost()) {
+              this.multiplayer.changeWorld(transitDest);
+            }
             this.initiatePortalTransit(transitDest, dw.extractionPos);
           };
+          this.currentInteractAction = triggerChapterTransit;
           if (dGw < 2.25 && this.portalTransitTimer <= 0) {
-            this.initiatePortalTransit(transitDest, dw.extractionPos);
+            triggerChapterTransit();
           }
         }
       }
@@ -3650,6 +3929,34 @@ class AfterzeroGame {
       if (execTarget && !interactText) {
         interactText = `[E] EXECUTE FINISHER — ${execTarget.kind.toUpperCase()}`;
         this.currentInteractAction = () => this.performExecutionFinisher(execTarget);
+      }
+
+      // Stage A Arrival: Physical Chapter Field NPC / Hologram / Villain Interaction!
+      if (
+        dw.fieldNpcVisible &&
+        !interactText &&
+        !this.hud.isDialogueOpen() &&
+        this.player.pos.distanceTo(dw.fieldNpcPos) < 4.5
+      ) {
+        const fn = dw.fieldNpc;
+        interactText = `[E] ${fn.isHologram ? 'INSPECT HOLOGRAM' : 'TALK TO'} — ${fn.name}`;
+        this.currentInteractAction = () => {
+          this.player.triggerInteractAnimation();
+          this.releasePointerLock();
+          this.hud.openCustomDialogue(fn.roleTitle, fn.lines, 'CONTINUE MISSION', () => {
+            if (!dw.fieldNpcTalked) {
+              dw.setFieldNpcTalked(true);
+              this.sound.playStinger('objective');
+              this.awardXpAndScore(100, 220, 15, 10);
+              if (this.missionPhase === 'chapter_arrival') {
+                this.missionPhase = 'impact_relays';
+                this.save.campaignStep = 'relays';
+                void this.persistSave();
+                this.hud.queueComms(plan.beaconDiscoveryComms, 5.4);
+              }
+            }
+          });
+        };
       }
 
       // Stage A Arrival: Story Investigation Beacon interaction
@@ -3761,31 +4068,33 @@ class AfterzeroGame {
         }
       }
 
-      // Per-world Environmental Survival Meter
+      // Per-world Environmental Survival Meter (scaled by Difficulty!)
+      const diff = this.getDifficulty();
       let onPad = false;
       for (const pad of dw.purifiers) {
         if (this.player.pos.distanceTo(pad) < 3.2) {
           onPad = true;
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 26 * dt);
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 26 * diff.recoveryMult * dt);
           this.player.infection = Math.max(0, this.player.infection - 38 * dt);
           this.envMeter = Math.min(100, this.envMeter + 36 * dt);
         }
       }
       if (!onPad) {
+        const ed = diff.envDrainMult;
         if (atmo.hazardKind === 'blizzard') {
-          this.envMeter = Math.max(0, this.envMeter - 3.6 * dt);
-          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 5.5 * dt);
+          this.envMeter = Math.max(0, this.envMeter - 3.6 * ed * dt);
+          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 5.5 * ed * dt);
         } else if (atmo.hazardKind === 'oxygen') {
-          this.envMeter = Math.max(0, this.envMeter - 3.4 * dt);
-          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 6.0 * dt);
+          this.envMeter = Math.max(0, this.envMeter - 3.4 * ed * dt);
+          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 6.0 * ed * dt);
         } else if (atmo.hazardKind === 'volcano') {
           const nearCore = this.player.pos.length() < 12;
-          this.envMeter = Math.max(0, this.envMeter - (nearCore ? 8.0 : 1.6) * dt);
-          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 5.5 * dt);
+          this.envMeter = Math.max(0, this.envMeter - (nearCore ? 8.0 : 1.6) * ed * dt);
+          if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 5.5 * ed * dt);
         } else if (atmo.hazardKind === 'spores') {
-          this.envMeter = Math.max(0, this.envMeter - 2.2 * dt);
+          this.envMeter = Math.max(0, this.envMeter - 2.2 * ed * dt);
           if (this.player.shieldTimer <= 0 && !this.symbiote.isImmune()) {
-            this.player.infection = Math.min(100, this.player.infection + 1.5 * dt);
+            this.player.infection = Math.min(100, this.player.infection + 1.5 * diff.infectionRateMult * dt);
           }
         } else {
           this.envMeter = Math.min(100, this.envMeter + 8 * dt);
@@ -3832,8 +4141,14 @@ class AfterzeroGame {
               const rz1 = r.pos.z + 6;
               const rx2 = r.pos.x - 8;
               const rz2 = r.pos.z + 6;
-              this.enemies.spawn(roster[0], new THREE.Vector3(rx1, dw.getGroundY(rx1, rz1), rz1), { variant });
-              this.enemies.spawn(roster[1], new THREE.Vector3(rx2, dw.getGroundY(rx2, rz2), rz2), { variant });
+              this.enemies.spawn(roster[0], new THREE.Vector3(rx1, dw.getGroundY(rx1, rz1), rz1), {
+                variant,
+                hpMultiplier: diff.enemyHpMult,
+              });
+              this.enemies.spawn(roster[1], new THREE.Vector3(rx2, dw.getGroundY(rx2, rz2), rz2), {
+                variant,
+                hpMultiplier: diff.enemyHpMult,
+              });
             }
           }
         }
@@ -3859,6 +4174,7 @@ class AfterzeroGame {
           const roster = this.getWorldEnemyRoster(dw.worldId);
           this.enemies.spawn(roster[Math.floor(Math.random() * roster.length)], sp, {
             variant: getVariantForWorld(dw.worldId),
+            hpMultiplier: diff.enemyHpMult,
           });
         }
       }
@@ -3889,13 +4205,24 @@ class AfterzeroGame {
               const bz1 = bossPos.z + 5;
               const bx2 = bossPos.x - 7;
               const bz2 = bossPos.z + 5;
-              this.enemies.spawn(roster[0], new THREE.Vector3(bx1, dw.getGroundY(bx1, bz1), bz1), { variant });
-              this.enemies.spawn(roster[1], new THREE.Vector3(bx2, dw.getGroundY(bx2, bz2), bz2), { variant });
+              this.enemies.spawn(roster[0], new THREE.Vector3(bx1, dw.getGroundY(bx1, bz1), bz1), {
+                variant,
+                hpMultiplier: diff.enemyHpMult,
+              });
+              this.enemies.spawn(roster[1], new THREE.Vector3(bx2, dw.getGroundY(bx2, bz2), bz2), {
+                variant,
+                hpMultiplier: diff.enemyHpMult,
+              });
             },
             onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
             onBossSignature: (ev) => this.handleBossSignatureAttack(ev),
           },
-          dw.getGroundY
+          dw.getGroundY,
+          {
+            damageMult: diff.enemyDamageMult,
+            aggression: diff.enemyAggression,
+            maxAttackers: diff.maxSimultaneousAttackers,
+          }
         );
         if (this.multiplayer.isConnected()) {
           this.multiplayer.broadcastEnemySnapshots(this.enemies.exportSnapshots());
@@ -3922,6 +4249,9 @@ class AfterzeroGame {
       if (this.missionPhase === 'chapter_gateway' || this.missionPhase === 'world_collapse') {
         compassTargetPos = dw.extractionPos;
         compassLabel = 'NEXT GATEWAY';
+      } else if (this.missionPhase === 'chapter_arrival' && dw.fieldNpcVisible && !dw.fieldNpcTalked) {
+        compassTargetPos = dw.fieldNpcPos;
+        compassLabel = dw.fieldNpc.name;
       } else if (this.missionPhase === 'chapter_arrival' && !dw.storyBeaconInspected) {
         compassTargetPos = dw.storyBeaconPos;
         compassLabel = 'SIGNAL BEACON';
@@ -4262,8 +4592,9 @@ class AfterzeroGame {
 
     if (this.camShake > 0) {
       this.camShake = Math.max(0, this.camShake - dt * 1.9);
-      desiredPos.x += (Math.random() - 0.5) * this.camShake * 1.1;
-      desiredPos.y += (Math.random() - 0.5) * this.camShake * 0.9;
+      const shakeScale = this.save.settings.screenShakeScale ?? 0.85;
+      desiredPos.x += (Math.random() - 0.5) * this.camShake * 1.1 * shakeScale;
+      desiredPos.y += (Math.random() - 0.5) * this.camShake * 0.9 * shakeScale;
     }
 
     this.camera.position.lerp(desiredPos, Math.min(1, dt * 14));
@@ -4361,7 +4692,13 @@ class AfterzeroGame {
       deployToWorld: (w) => this.enterWorld(w, true),
       warpToObjective: () => {
         if (this.activeWorld === 'haven') {
-          this.player.pos.set(0, 0, -43);
+          if (this.missionPhase === 'prologue_training') {
+            const cx = this.havenWorld.coreConsolePos.x;
+            const cz = this.havenWorld.coreConsolePos.z + 2.2;
+            this.player.pos.set(cx, 0, cz);
+          } else {
+            this.player.pos.set(0, 0, -43);
+          }
           this.player.syncTransform();
         } else if (this.activeWorld === 'multiverse_hub') {
           this.player.pos.set(0, 0, -34);
@@ -4371,6 +4708,15 @@ class AfterzeroGame {
             const ex = this.dimensionWorld.extractionPos.x;
             const ez = this.dimensionWorld.extractionPos.z + 2;
             this.player.pos.set(ex, this.dimensionWorld.getGroundY(ex, ez), ez);
+            this.player.syncTransform();
+          } else if (
+            this.missionPhase === 'chapter_arrival' &&
+            this.dimensionWorld.fieldNpcVisible &&
+            !this.dimensionWorld.fieldNpcTalked
+          ) {
+            const fx = this.dimensionWorld.fieldNpcPos.x;
+            const fz = this.dimensionWorld.fieldNpcPos.z + 2.4;
+            this.player.pos.set(fx, this.dimensionWorld.getGroundY(fx, fz), fz);
             this.player.syncTransform();
           } else if (this.missionPhase === 'chapter_arrival' && !this.dimensionWorld.storyBeaconInspected) {
             const sx = this.dimensionWorld.storyBeaconPos.x;

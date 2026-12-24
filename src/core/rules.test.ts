@@ -7,7 +7,8 @@ import {
   getMissionBriefing,
   getNextDimension,
 } from '../story/campaignDirector.js';
-import { DEFAULT_SAVE } from './data';
+import { DEFAULT_SAVE, DIFFICULTY_PROFILES } from './data';
+import { CHAPTER_NARRATIVES } from './story';
 import {
   computeInfectionStage,
   detectAbilityCombo,
@@ -209,5 +210,30 @@ test('Continuous 8-dimension campaign sequence, transitions, and mission briefin
     const brief = getMissionBriefing(dim, 'chapter_arrival', 0, 3, i + 1);
     assert.ok(brief.chapterLabel.includes(`DIMENSION ${i + 1}`));
     assert.ok(brief.activeTask.length > 5);
+    assert.ok(plan.fieldNpc.name.length > 2);
+    assert.ok(plan.fieldNpc.lines.length >= 2);
   }
+});
+
+test('Four difficulty tiers scale combat, survival, and recovery monotonically', () => {
+  const { story, normal, hard, nightmare } = DIFFICULTY_PROFILES;
+  assert.ok(story.enemyHpMult < normal.enemyHpMult && normal.enemyHpMult < hard.enemyHpMult && hard.enemyHpMult < nightmare.enemyHpMult);
+  assert.ok(story.enemyDamageMult < normal.enemyDamageMult && normal.enemyDamageMult < hard.enemyDamageMult && hard.enemyDamageMult < nightmare.enemyDamageMult);
+  assert.ok(story.enemyAggression < normal.enemyAggression && normal.enemyAggression < hard.enemyAggression && hard.enemyAggression < nightmare.enemyAggression);
+  assert.ok(story.recoveryMult > normal.recoveryMult && normal.recoveryMult > hard.recoveryMult && hard.recoveryMult > nightmare.recoveryMult);
+  assert.ok(story.maxSimultaneousAttackers <= normal.maxSimultaneousAttackers && hard.maxSimultaneousAttackers <= nightmare.maxSimultaneousAttackers);
+});
+
+test('Dr. Julian Vane villain arc and playable Prologue briefings are wired across campaign', () => {
+  assert.equal(CHAPTER_PLANS.whiteout.fieldNpc.isVillain, true);
+  assert.equal(CHAPTER_PLANS.whiteout.fieldNpc.isHologram, true);
+  assert.equal(CHAPTER_PLANS.singularity.fieldNpc.isVillain, true);
+  assert.ok((CHAPTER_NARRATIVES.singularity.preBossBeats?.length ?? 0) >= 3);
+
+  const p1 = getMissionBriefing('haven', 'prologue_training', 0, 3, 0);
+  const p2 = getMissionBriefing('haven', 'prologue_breach', 0, 3, 0);
+  const p3 = getMissionBriefing('haven', 'prologue_evidence', 0, 3, 0);
+  assert.match(p1.chapterLabel, /PROLOGUE/i);
+  assert.match(p2.missionTitle, /BREACH/i);
+  assert.match(p3.activeTask, /Impact/i);
 });

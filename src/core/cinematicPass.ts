@@ -233,6 +233,7 @@ uniform float uUnderwater;
 uniform float uPortalTransit;
 uniform float uSharpness;
 uniform float uClarityContrast;
+uniform float uMotionBlur;
 
 varying vec2 vUv;
 
@@ -342,6 +343,15 @@ void main() {
     // Clamp high-contrast spikes so edges sharpen cleanly without ringing
     vec3 clampedDiff = clamp(diff, vec3(-0.18), vec3(0.18));
     col = max(col + clampedDiff * uSharpness, vec3(0.0));
+  }
+
+  // 5b) Optional peripheral sprint/dash radial motion blur (OFF by default, player-controlled in Settings)
+  if (uMotionBlur > 0.005 && uPortalTransit < 0.15) {
+    float edgeMask = smoothstep(0.42, 1.25, edgeR);
+    vec2 blurStep = centered * (uMotionBlur * 0.012 * edgeMask);
+    vec3 b1 = texture2D(tDiffuse, clamp(sampleUv - blurStep, vec2(0.001), vec2(0.999))).rgb;
+    vec3 b2 = texture2D(tDiffuse, clamp(sampleUv - blurStep * 2.0, vec2(0.001), vec2(0.999))).rgb;
+    col = mix(col, (col + b1 + b2) * 0.333333, 0.55 * edgeMask);
   }
 
   col = max(col, vec3(0.0));
@@ -497,6 +507,7 @@ const CINEMATIC_SHADER = {
     uPortalTransit: { value: 0 },
     uSharpness: { value: 0.42 },
     uClarityContrast: { value: 1.0 },
+    uMotionBlur: { value: 0.0 },
   },
   vertexShader: CINEMATIC_VERTEX_SHADER,
   fragmentShader: CINEMATIC_FRAGMENT_SHADER,
@@ -534,6 +545,8 @@ export class CinematicPass {
   private sharpnessCurrent = 0.42;
   private clarityContrastTarget = 1.0;
   private clarityContrastCurrent = 1.0;
+  private motionBlurTarget = 0.0;
+  private motionBlurCurrent = 0.0;
 
   private underwaterCurrent = 0;
   private underwaterTarget = 0;
@@ -622,6 +635,10 @@ export class CinematicPass {
 
   public setPortalTransit(v: number): void {
     this.portalTransit = clamp(v, 0, 1);
+  }
+
+  public setMotionBlur(v: number): void {
+    this.motionBlurTarget = clamp(v, 0, 1);
   }
 
   /**
@@ -727,6 +744,14 @@ export class CinematicPass {
         this.clarityContrastTarget,
         1 - Math.exp(-6.0 * safeDt)
       );
+      this.motionBlurCurrent = lerp(
+        this.motionBlurCurrent,
+        this.motionBlurTarget,
+        1 - Math.exp(-9.0 * safeDt)
+      );
+      if (this.motionBlurTarget === 0 && this.motionBlurCurrent < 0.001) {
+        this.motionBlurCurrent = 0;
+      }
 
       // Snap tiny residual tails cleanly to 0
       if (this.infectionStageTarget === 0 && this.infectionStageCurrent < 0.001) {
@@ -810,5 +835,6 @@ export class CinematicPass {
     u.uPortalTransit.value = this.portalTransit;
     u.uSharpness.value = this.sharpnessCurrent;
     u.uClarityContrast.value = this.clarityContrastCurrent;
+    u.uMotionBlur.value = this.motionBlurCurrent;
   }
 }

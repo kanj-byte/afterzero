@@ -6,6 +6,22 @@ export interface CommsMessage {
   accent?: string;
 }
 
+export interface FieldNpcStoryDef {
+  id: string;
+  name: string;
+  roleTitle: string;
+  isHologram?: boolean;
+  isVillain?: boolean;
+  jacketColor: number;
+  armorColor: number;
+  pantsColor: number;
+  skinColor: number;
+  hairColor: number;
+  hairStyle: 'short_swept' | 'bob' | 'buzz' | 'braid_bun';
+  posOffset: [number, number]; // [x, z] in world space
+  lines: Array<{ speaker: string; text: string }>;
+}
+
 export interface DimensionChapterPlan {
   chapterNumber: number;
   worldId: PlayableDimensionId;
@@ -21,6 +37,7 @@ export interface DimensionChapterPlan {
   gatewayTask: string;
   nextDimensionAccent: string;
   nextDimensionName: string;
+  fieldNpc: FieldNpcStoryDef;
   arrivalComms: CommsMessage[];
   beaconDiscoveryComms: CommsMessage[];
   relayComms: [CommsMessage, CommsMessage, CommsMessage];
@@ -55,60 +72,86 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'impact',
     nextWorldId: 'whiteout',
     dimensionLabel: 'CHAPTER I • DIMENSION 1: IMPACT',
-    missionTitle: 'Survive Ground Zero',
+    missionTitle: 'The Shattered Harbor',
     storyContext:
-      'Orbital debris shattered this district minutes after Day Zero. Uncover what tore the sky open and stabilize the local Fracture network.',
-    arrivalBeaconName: 'HIGHWAY DISTRESS BEACON',
-    arrivalTask: 'Reach and inspect the Highway Distress Beacon ahead',
-    relaysTask: 'Stabilize all 3 Fracture Relays across the ruined district',
+      'Orbital debris struck Old Harbor minutes after Day Zero. Meet Mara’s scouting team, inspect the beacon, and uncover why the Fracture relays were tuned by human hands.',
+    arrivalBeaconName: 'HELIX DISTRESS BEACON',
+    arrivalTask: 'Speak with Mara [E] or inspect the Helix Distress Beacon ahead',
+    relaysTask: 'Stabilize all 3 Fracture Relays across Old Harbor',
     bossTask: 'Defeat the Rift Behemoth emerging from Ground Zero',
     bossWeaknessHint:
       'Dodge its telegraphed ground slam, then shatter its posture with Heavy Attacks [Shift+LMB / L] or Gravity Shift [1].',
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 2: Whiteout',
     nextDimensionAccent: '#7cd8ff',
     nextDimensionName: 'DIMENSION 2 — WHITEOUT',
+    fieldNpc: {
+      id: 'impact_mara',
+      name: 'MARA OKAFOR',
+      roleTitle: 'VANGUARD RECON SCOUT',
+      jacketColor: 0x5c4f3d,
+      armorColor: 0x363a3e,
+      pantsColor: 0x26282a,
+      skinColor: 0x734a34,
+      hairColor: 0x151110,
+      hairStyle: 'braid_bun',
+      posOffset: [-5.2, 37.5],
+      lines: [
+        {
+          speaker: 'MARA OKAFOR',
+          text: 'Glad you made the drop in one piece, Kael. Got two harbor civilians sheltered behind the overpass—they saw the sky crack in concentric rings, not a random meteor strike.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'Concentric rings? And that voice on our encrypted channel—that was Dr. Julian Vane. Everyone thought he died in Chamber Zero.',
+        },
+        {
+          speaker: 'MARA OKAFOR',
+          text: 'Check that Helix Distress Beacon straight ahead. If Vane is alive and steering these rifts, we need proof before your dad sends another squad blind.',
+        },
+      ],
+    },
     arrivalComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Touchdown confirmed, Kael. You’re standing in Sector 1—what used to be Old Harbor before the sky broke.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Touchdown confirmed, Kael. Mara’s to your left near the ruined avenue—link up with her and inspect the Helix Distress Beacon ahead.',
       },
       {
-        speaker: 'MARA OKAFOR',
-        line: 'Picking up an automated distress beacon just up the cracked avenue. Stay sharp—something dark is moving in the rubble.',
+        speaker: 'DR. JULIAN VANE (ENCRYPTED)',
+        line: 'You always walked straight into the smoke, Kael. Check the beacon’s timestamp before you assume this catastrophe was an accident.',
       },
     ],
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Kael, that beacon’s clock froze at 15:07 UTC—an hour after Day Zero—yet its dimensional signature is pulling toward seven other dead Earths!',
+        line: 'Kael, that beacon carries Julian Vane’s personal frequency cipher—it’s pulling gravitational resonance toward seven other broken Earths!',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Lock down all three Fracture Relays so we can trace where that rift leads. Use Heavy Attacks [L / Shift+LMB] to break heavy armor.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Lock down all three Fracture Relays so we can trace where Julian’s signal goes. Use Heavy Attacks [L / Shift+LMB] to break heavy armor.',
       },
     ],
     relayComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Relay 1 locked. I’m detecting microscopic biological filaments inside the Fracture wave—the Symbiote came through the same tear.',
+        line: 'Relay 1 stabilized. Wait—there are living microscopic Symbiote filaments riding the Fracture wave itself.',
       },
       {
         speaker: 'MARA OKAFOR',
-        line: 'Two relays stable! Wait—seismic spike right under the central crater. Something massive is waking up.',
+        line: 'Two relays down! Kael, seismic spike directly under the crater—something huge is climbing out!',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'All three relays online! The Rift Behemoth just breached the crater rim—bring it down, Kael!',
+        speaker: 'DR. JULIAN VANE (ENCRYPTED)',
+        line: 'Three relays aligned. Let us see if Vance taught you how to survive what wakes when a timeline bleeds.',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The Behemoth’s core opened a stable Fracture Gateway at the north edge—readings show -110°C blizzard winds on the other side!',
+        line: 'The Behemoth’s core opened Julian’s northern Fracture Gateway—ambient telemetry reads -110°C. It leads straight to his old Arctic Archive in Dimension 2: Whiteout.',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Step through the activated Whiteout Gateway when ready—or return to Last Haven to upgrade your weapons first.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Step through the activated Whiteout Gateway when ready, Kael—or visit Last Haven to upgrade your gear.',
       },
     ],
   },
@@ -120,50 +163,78 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     dimensionLabel: 'CHAPTER II • DIMENSION 2: WHITEOUT',
     missionTitle: 'The Frozen Silence',
     storyContext:
-      'A second branch of Earth flash-froze after the Fracture. Recover the buried cryo-archive and trace ZERO’s intercepted transmission.',
-    arrivalBeaconName: 'FROZEN CRYO-ARCHIVE TERMINAL',
-    arrivalTask: 'Inspect the Frozen Cryo-Archive Terminal in the outpost lane',
-    relaysTask: 'Stabilize 3 Glacial Fracture Relays (stay warm near Thermal Pads)',
+      'In Julian Vane’s frozen northern archive, desperate survivors defend his cryo-shelters while distrusting Last Haven. Uncover the first chapter of Julian’s history.',
+    arrivalBeaconName: 'JULIAN’S CRYO-ARCHIVE TERMINAL',
+    arrivalTask: 'Confront Julian’s Hologram [E] or inspect the Cryo-Archive Terminal',
+    relaysTask: 'Stabilize 3 Glacial Relays (recharge heat at orange Thermal Pads)',
     bossTask: 'Defeat the Cryo-Leviathan Warden',
     bossWeaknessHint:
       'Jump or Phase Dash [5/F] over its expanding Ice Spike Ring; punish after heavy frost slams.',
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 3: Inferno',
     nextDimensionAccent: '#ff5a18',
     nextDimensionName: 'DIMENSION 3 — INFERNO',
+    fieldNpc: {
+      id: 'whiteout_julian_holo',
+      name: 'DR. JULIAN VANE (HOLOGRAM)',
+      roleTitle: 'ARCHITECT 01 // PRE-RECORDED ECHO',
+      isHologram: true,
+      isVillain: true,
+      jacketColor: 0x1e2630,
+      armorColor: 0x3b4856,
+      pantsColor: 0x181c22,
+      skinColor: 0xc29e88,
+      hairColor: 0x626870,
+      hairStyle: 'short_swept',
+      posOffset: [5.5, 36.5],
+      lines: [
+        {
+          speaker: 'DR. JULIAN VANE (HOLOGRAM)',
+          text: 'If you’re standing in my Arctic vault, Kael, then you survived Old Harbor. Good. I knew you had more spine than the committee that buried Project Helix.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'This is a recording—no, it’s tracking my movement. Julian, people are freezing to death out here because of what you did!',
+        },
+        {
+          speaker: 'DR. JULIAN VANE (HOLOGRAM)',
+          text: 'Ask Dr. Tomas in the shelter why forty families are still breathing. I didn’t create the cold, Kael—I bought them time until the Eightfold Convergence completes.',
+        },
+      ],
+    },
     arrivalComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Gateway transit complete. Ambient temperature is -110°C—watch your Thermal Core gauge and recharge at orange heat pylons.',
+        line: 'Ambient temp is -110°C. Watch your Thermal Core gauge and warm up at orange heat pylons—and look to your right, there’s a live Helix holographic projection!',
       },
       {
-        speaker: 'ZERO (INTERCEPTED)',
-        line: 'You stepped out of the ashes straight into ice, KAEL-01. Every branch you visit will show you why humanity could not survive unpartitioned.',
+        speaker: 'DR. TOMAS (OUTPOST RADIO)',
+        line: 'Vanguard soldier—if you came to shut down Vane’s cryo-reactors for Last Haven, you’re no better than the storm.',
       },
     ],
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The cryo-archive confirms it: ZERO deliberately split our single afternoon into eight separate extinction timelines. Stabilize the three relays to force the next gate open!',
+        line: 'Julian’s cryo-archive proves Day Zero wasn’t a meltdown—he intentionally partitioned Earth’s dying afternoon into eight simultaneous survival branches!',
       },
     ],
     relayComms: [
       {
         speaker: 'MARA OKAFOR',
-        line: 'Relay 1 is thawing the comms fog. I found survivor tracks leading toward the eastern ridge—they didn’t freeze, they were hunted.',
+        line: 'Relay 1 is clearing the storm static. Tomas wasn’t lying—Julian really did stock medical crates here before he vanished.',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Relay 2 locked! Even at absolute zero, Symbiote spores remain dormant and alive inside the glacial ice.',
+        line: 'Relay 2 locked! Even at absolute zero, Symbiote spores are hibernating inside the glacier—waiting for warmth.',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Final relay online—brace yourself! The Cryo-Leviathan just tore out of the permafrost!',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Final relay online—permafrost is cracking right beneath the plaza! Cryo-Leviathan incoming!',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Thermal spike at the northern archway—the Gateway to Dimension 3: Inferno is open! The tectonic crust there is splitting wide.',
+        line: 'Thermal surge at the north arch—the Gateway to Dimension 3: Inferno just opened. Julian’s signal is drawing power directly from the caldera below.',
       },
     ],
   },
@@ -173,11 +244,11 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'inferno',
     nextWorldId: 'drowning',
     dimensionLabel: 'CHAPTER III • DIMENSION 3: INFERNO',
-    missionTitle: 'Through the Caldera',
+    missionTitle: 'Ashes of Trust',
     storyContext:
-      'Tectonic collapse turned this industrial basin into molten slag. Reroute the caldera relays and learn how Last Haven survived the split.',
-    arrivalBeaconName: 'REFINERY GEOTHERMAL MANIFOLD',
-    arrivalTask: 'Access the Refinery Geothermal Manifold ahead',
+      'Volcanic collapse turned Sector 3 into molten slag. Engineer Reyes holds an authorization manifest that shatters Kael’s faith in Commander Vance.',
+    arrivalBeaconName: 'REFINERY AUTHORIZATION MANIFOLD',
+    arrivalTask: 'Speak with Engineer Reyes [E] or access the Refinery Manifold ahead',
     relaysTask: 'Stabilize 3 Caldera Relays while managing suit heat',
     bossTask: 'Defeat the Pyroclast Titan',
     bossWeaknessHint:
@@ -185,40 +256,70 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 4: Drowning',
     nextDimensionAccent: '#26c6ff',
     nextDimensionName: 'DIMENSION 4 — DROWNING',
+    fieldNpc: {
+      id: 'inferno_reyes',
+      name: 'CHIEF ENGINEER REYES',
+      roleTitle: 'CALDERA REFINERY SURVIVOR',
+      jacketColor: 0x523929,
+      armorColor: 0x3b3530,
+      pantsColor: 0x262220,
+      skinColor: 0xa47456,
+      hairColor: 0x1c1816,
+      hairStyle: 'buzz',
+      posOffset: [-5.5, 36.5],
+      lines: [
+        {
+          speaker: 'CHIEF ENGINEER REYES',
+          text: 'You wear the Vance crest, kid? Good—take a look at this fireproof Helix launch authorization before you risk your neck for Last Haven’s brass.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'Project Helix Eightfold Partition... co-signed by Dr. Julian Vane and Commander Elias Vance?! Dad told us he fought to stop the launch!',
+        },
+        {
+          speaker: 'CHIEF ENGINEER REYES',
+          text: 'He backed out three minutes before ignition—when he realized his own son was standing inside Chamber Zero. Ask him yourself once you stabilize this smelter.',
+        },
+      ],
+    },
     arrivalComms: [
       {
         speaker: 'ROOK',
-        line: 'Welcome to the furnace, Kael! Your suit cooling will drop fast near open lava—hit cooling pads and break crates for scrap.',
+        line: 'Watch your boots, Kael—the basalt crust is paper thin! Stay off the molten veins and talk to Engineer Reyes by the entry gantry.',
       },
       {
-        speaker: 'MARA OKAFOR',
-        line: 'Wait—check the melted signage on that refinery gantry. That’s the exact same transit network as Sector 1.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Focus on the relays, Kael. Don’t let refinery rumors distract you from the mission.',
       },
     ],
     beaconDiscoveryComms: [
       {
-        speaker: 'DR. LYRA CHEN',
-        line: 'Confirmed: Impact, Whiteout, Inferno—every dimension is our own Earth folded along a different catastrophe. Lock the three relays to expose the seam beneath!',
+        speaker: 'KAEL VANCE',
+        line: 'It’s not a rumor, Dad—I’m looking straight at your biometric seal on the Eightfold Partition order. Why did you lie to everyone in Last Haven?',
+      },
+      {
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: '...Because if they knew I helped Julian build the knife that cut Earth apart, nobody would follow me long enough to survive it. Forgive me, son—just survive the caldera first.',
       },
     ],
     relayComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Relay 1 locked. Geothermal resonance is feeding directly back toward Last Haven’s central Fracture Core.',
+        speaker: 'MARA OKAFOR',
+        line: 'Kael, I heard that whole channel. Take a breath—we deal with Vance back at Haven. Right now Relay 1 is locked.',
       },
       {
         speaker: 'ROOK',
-        line: 'Two down! Careful—Magma Hounds are leaving molten trails when they lunge.',
+        line: 'Two down! Magma Hounds are leaving molten slag behind their lunges—keep moving!',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'All relays stabilized—seismic alarm! The Pyroclast Titan is rising out of the central smelter pit!',
+        line: 'All relays stable—seismic spike! Pyroclast Titan emerging straight from the core pit!',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'MARA OKAFOR',
-        line: 'Titan’s ash! The northern gateway just stabilized into a pressurized abyssal conduit—Dimension 4: Drowning is next.',
+        line: 'Titan’s down! North gateway stabilized into an abyssal pressurized conduit—Dimension 4: Drowning. Lyra says that’s where Project Helix truly began.',
       },
     ],
   },
@@ -228,11 +329,11 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'drowning',
     nextWorldId: 'voidfall',
     dimensionLabel: 'CHAPTER IV • DIMENSION 4: DROWNING',
-    missionTitle: 'The Sunken Seam',
+    missionTitle: 'The Sunken Promise',
     storyContext:
-      '400 meters beneath a flooded metropolis lies evidence of what Fracture energy truly is—and where the Symbiote came from.',
-    arrivalBeaconName: 'SUNKEN METRO AIRLOCK CONSOLE',
-    arrivalTask: 'Unlock the Sunken Metro Airlock Console ahead',
+      '400 meters beneath a submerged metropolis lies the original Helix Foundation Campus—and Julian Vane’s personal reason for breaking reality.',
+    arrivalBeaconName: 'SUNKEN HELIX ARCHIVE CONSOLE',
+    arrivalTask: 'Inspect Elena’s Memory Echo [E] or unlock the Sunken Archive Console',
     relaysTask: 'Stabilize 3 Abyssal Relays (refill Oxygen at cyan Hydro-Vents)',
     bossTask: 'Defeat the Trench Kraken',
     bossWeaknessHint:
@@ -240,40 +341,67 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 5: Voidfall',
     nextDimensionAccent: '#b64cff',
     nextDimensionName: 'DIMENSION 5 — VOIDFALL',
+    fieldNpc: {
+      id: 'drowning_elena_echo',
+      name: 'HELIX ARCHIVE HOLOGRAM (DAY ZERO)',
+      roleTitle: 'RECOVERED MEMORY // 14:04 UTC',
+      isHologram: true,
+      jacketColor: 0x3b5868,
+      armorColor: 0x2a3c48,
+      pantsColor: 0x202a32,
+      skinColor: 0xd0a890,
+      hairColor: 0x2e231c,
+      hairStyle: 'bob',
+      posOffset: [5.4, 36.2],
+      lines: [
+        {
+          speaker: 'ELENA VANE (DAY ZERO ECHO)',
+          text: 'Dad, the containment door is jammed—don’t open it, the pressure wave will kill you too! Just let Kael get out!',
+        },
+        {
+          speaker: 'DR. JULIAN VANE (DAY ZERO ECHO)',
+          text: 'No, sweetheart—I pulled Kael clear, and I am NOT letting this timeline end with you in the dark. If time won’t bend, I’ll break it into eight pieces until I can stitch you back.',
+        },
+        {
+          speaker: 'DR. LYRA CHEN',
+          text: 'My god... Kael, Julian didn’t lose his mind. He lost his child—and convinced himself that folding eight dying Earths into one new dawn was the only mercy left.',
+        },
+      ],
+    },
     arrivalComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Suit buoyancy engaged. Watch your Oxygen Reserve and touch any cyan Hydro-Vent to replenish air.',
+        line: 'Suit buoyancy engaged. Refill Oxygen at cyan Hydro-Vents—and check that shimmering archive hologram on the sunken concourse.',
       },
       {
-        speaker: 'VANGUARD KAEL',
-        line: 'The water down here isn’t silent... it’s humming at the exact frequency of my Fracture gauntlet.',
+        speaker: 'KAEL VANCE',
+        line: 'Sunlight caustics are still reaching down here through four hundred meters of water... this used to be the Helix courtyard.',
       },
     ],
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The hydro-sensors just broke the case wide open: Fracture energy isn’t radiation—it’s the living substrate of spacetime leaking upward from below!',
+        line: 'The campus sonar just revealed the deepest layer: Fracture energy isn’t radiation—it’s the living substrate of spacetime leaking upward from below!',
       },
     ],
     relayComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Relay 1 online. Pressure across Last Haven’s outer walls just eased by twelve percent.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Relay 1 online. Kael... when you’re ready to talk about Day Zero, I won’t hide behind rank anymore.',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Relay 2 locked—Wait. The abyssal organisms aren’t attacking blindly; they’re vibrating in harmonic unison.',
+        line: 'Relay 2 locked—the abyssal creatures aren’t hunting randomly; they’re vibrating in one unified pulse.',
       },
       {
         speaker: 'MARA OKAFOR',
-        line: 'All three relays green! Sonar contact dead center—the Trench Kraken is surfacing!',
+        line: 'All three relays green! Massive sonar contact dead center—Trench Kraken surfacing!',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The Kraken’s fall tore open the boundary above the trench—a low-gravity Gateway to Dimension 5: Voidfall is active to the north!',
+        line: 'The Kraken’s fall tore open a zero-gravity breach to the north—Dimension 5: Voidfall. And Kael... Julian’s live bio-signature is waiting inside.',
       },
     ],
   },
@@ -283,11 +411,11 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'voidfall',
     nextWorldId: 'extinction',
     dimensionLabel: 'CHAPTER V • DIMENSION 5: VOIDFALL',
-    missionTitle: 'Where Physics Breaks',
+    missionTitle: 'The Unreliable Mirror',
     storyContext:
-      'In the space between fractured worlds, gravity bends and the voices inside the Fracture finally speak clearly.',
+      'In the space between fractured worlds, physics unravels and Dr. Julian Vane finally confronts Kael face-to-face—challenging everything Kael believes.',
     arrivalBeaconName: 'OBSERVATORY GRAVITY ANCHOR',
-    arrivalTask: 'Stabilize the Observatory Gravity Anchor ahead',
+    arrivalTask: 'Speak with Dr. Julian Vane [E] or stabilize the Gravity Anchor ahead',
     relaysTask: 'Stabilize 3 Rift Relays across the low-gravity ruins',
     bossTask: 'Defeat the Null Architect Sovereign',
     bossWeaknessHint:
@@ -295,40 +423,67 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 6: Extinction',
     nextDimensionAccent: '#32f59b',
     nextDimensionName: 'DIMENSION 6 — EXTINCTION',
+    fieldNpc: {
+      id: 'voidfall_julian',
+      name: 'DR. JULIAN VANE',
+      roleTitle: 'ARCHITECT OF THE FRACTURE',
+      isVillain: true,
+      jacketColor: 0x1c2028,
+      armorColor: 0x353c48,
+      pantsColor: 0x14161c,
+      skinColor: 0xc29e88,
+      hairColor: 0x626870,
+      hairStyle: 'short_swept',
+      posOffset: [-4.8, 36.0],
+      lines: [
+        {
+          speaker: 'DR. JULIAN VANE',
+          text: 'Put the rifle down, Kael. If I wanted you dead, I wouldn’t have dragged you across Chamber Zero a year ago. Look at your own Fracture gauntlet—you feel it too.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'You saved my life so I’d watch you erase Last Haven? There are real people living there, Julian—not failed simulations!',
+        },
+        {
+          speaker: 'DR. JULIAN VANE',
+          text: 'Every branch is already hemorrhaging into the void, Kael. You call it mercy to let eight boats sink slowly; I call it mercy to forge one hull that survives the storm. Walk Extinction next—and tell me if humanity can win without me.',
+        },
+      ],
+    },
     arrivalComms: [
       {
-        speaker: 'ZERO (INTERCEPTED)',
-        line: 'Welcome to the seam between shards, Kael. Gravity here answers my architecture—yet something older is whispering through your veins.',
+        speaker: 'DR. JULIAN VANE',
+        line: 'No more static between us, Kael. Step over to the ledge and talk to me like the student I raised.',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Gravity is down to 55%. Use elevated platforms and Gravity Shift to stay ahead of Void Phantoms.',
+        line: 'Kael, his dimensional anchor is bending local gravity to 55%—stay sharp, don’t let him inside your head!',
       },
     ],
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Wait—the Resonance Anchor recorded a voice embedded inside raw Fracture energy. The Symbiote isn’t an alien parasite... it’s Fracture energy that woke up!',
+        line: 'The Gravity Anchor recorded an ancient voice embedded inside raw Fracture energy—the Symbiote isn’t an alien plague, it’s Fracture energy that woke up!',
       },
     ],
     relayComms: [
       {
-        speaker: 'VANGUARD KAEL',
+        speaker: 'KAEL VANCE',
         line: 'Relay 1 locked. I heard it again—thousands of voices speaking like one calm breath.',
       },
       {
         speaker: 'MARA OKAFOR',
-        line: 'Two relays down! Kael, your bio-telemetry just resonated back at the rift. Are you sure you’re okay?',
+        line: 'Two relays down! Kael, your suit telemetry just echoed the Fracture frequency back—are you okay?',
       },
       {
-        speaker: 'ZERO (INTERCEPTED)',
-        line: 'Three locks broken. Meet the Null Architect and witness how fragile your reality truly is.',
+        speaker: 'DR. JULIAN VANE',
+        line: 'Three locks aligned. Prove your conviction against the Null Architect, Kael.',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The Voidfall gate just locked onto a massive biological signal—Dimension 6: Extinction. Mara is already scouting the perimeter ahead of you.',
+        line: 'North gateway locked onto a massive biological bloom—Dimension 6: Extinction. Mara already went ahead to scout a survivor settlement there.',
       },
     ],
   },
@@ -338,11 +493,11 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'extinction',
     nextWorldId: 'warfront',
     dimensionLabel: 'CHAPTER VI • DIMENSION 6: EXTINCTION',
-    missionTitle: 'The Living Hive',
+    missionTitle: 'The Living Wound',
     storyContext:
-      'An overgrown bio-research world consumed by the Symbiote hive. Uncover THE CHORUS—and rescue Mara before infection consumes the sector.',
+      'An overgrown world adapted to the Symbiote hive. Confront a painful moral choice with Elder Nira’s commune as Mara falls into Stage 2 infection.',
     arrivalBeaconName: 'OVERGROWN BIO-CONTAINMENT POD',
-    arrivalTask: 'Scan the Overgrown Bio-Containment Pod ahead',
+    arrivalTask: 'Speak with Elder Nira [E] or scan the Bio-Containment Pod ahead',
     relaysTask: 'Stabilize 3 Bio-Zone Relays and suppress spore saturation',
     bossTask: 'Defeat the Hive Matriarch Apex',
     bossWeaknessHint:
@@ -350,10 +505,36 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     gatewayTask: 'Enter the activated Fracture Gateway to Dimension 7: Warfront',
     nextDimensionAccent: '#e8c454',
     nextDimensionName: 'DIMENSION 7 — WARFRONT',
+    fieldNpc: {
+      id: 'extinction_nira',
+      name: 'ELDER NIRA',
+      roleTitle: 'SYMBIOSIS COMMUNE LEADER',
+      jacketColor: 0x324b3a,
+      armorColor: 0x2a3b30,
+      pantsColor: 0x202b22,
+      skinColor: 0x8e6448,
+      hairColor: 0x5c5b58,
+      hairStyle: 'braid_bun',
+      posOffset: [5.4, 36.2],
+      lines: [
+        {
+          speaker: 'ELDER NIRA',
+          text: 'Your scout Mara risked her own seal to pull our children out of a spore vent ten minutes ago. She is a good soul—better than the cold warlords in Warfront.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'She’s infected because of that vent, Nira. How do your people live inside this bloom without losing yourselves to The Chorus?',
+        },
+        {
+          speaker: 'ELDER NIRA',
+          text: 'By refusing fear. The Chorus only consumes minds that break in panic. Stabilize the valley’s relays—and remember that not every strange life deserves extermination.',
+        },
+      ],
+    },
     arrivalComms: [
       {
         speaker: 'MARA OKAFOR',
-        line: 'I’m ahead in the north canopy, Kael! Spore density is brutal—use Purifier Pads or Cure Serums [C] before Stage 3 takes hold.',
+        line: 'I’m up on the north ridge, Kael! Spore density is brutal—use Purifier Pads or Cure Serums [C], and speak with Elder Nira by the entry clearing.',
       },
       {
         speaker: 'THE CHORUS',
@@ -363,27 +544,27 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'The Helix lab logs here explain everything—the Symbiote calls itself THE CHORUS. It believes assimilating all eight worlds will heal the Fracture!',
+        line: 'The Helix lab logs confirm it: the Symbiote calls itself THE CHORUS—and Julian built the Eightfold Partition partly to keep it starved and quarantined!',
       },
     ],
     relayComms: [
       {
         speaker: 'MARA OKAFOR',
-        line: 'Relay 1 locked—ghh! A spore pod blew right beside my visor seal! I’m fine, keep pushing!',
+        line: 'Relay 1 locked—ghh! My visor cracked pulling Nira’s kids clear! Don’t stop, keep pushing!',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Mara, you’re spiking into Stage 2 infection! Kael, finish the last relay so we can pull her out!',
+        line: 'Mara, you’re spiking into Stage 2 infection! Kael, lock the final relay so we can extract her!',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'All relays stable—the Hive Matriarch is charging straight at your position!',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'All relays stable—Hive Matriarch Apex charging straight through the canopy!',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'MARA OKAFOR',
-        line: 'I patched my seal, Kael—the north gateway just opened onto Dimension 7: Warfront. Someone over there is hijacking the gateways with heavy artillery!',
+        line: 'I taped my seal, Kael—I’m not sitting this out. The north gate just opened into Dimension 7: Warfront, and artillery fire is tearing the evac corridor apart!',
       },
     ],
   },
@@ -393,11 +574,11 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'warfront',
     nextWorldId: 'singularity',
     dimensionLabel: 'CHAPTER VII • DIMENSION 7: WARFRONT',
-    missionTitle: 'The Syndicate Siege',
+    missionTitle: 'The Price of Convergence',
     storyContext:
-      'A rival human faction weaponized the Fracture gateways. Break their Ironclad Siege Walker and discover who has been pulling the strings.',
-    arrivalBeaconName: 'CAPTURED SYNDICATE COMMS RELAY',
-    arrivalTask: 'Intercept the Captured Syndicate Comms Relay ahead',
+      'Alliances clash, Julian Vane’s true plan is exposed—every relay you stabilized aligned the eight dimensions for his Convergence—and Mara makes her final stand.',
+    arrivalBeaconName: 'SYNDICATE CONVERGENCE RELAY',
+    arrivalTask: 'Speak with Mara at her post [E] or intercept the Syndicate Relay',
     relaysTask: 'Stabilize 3 Battlefield Relays under artillery fire',
     bossTask: 'Destroy the Ironclad Siege Walker',
     bossWeaknessHint:
@@ -405,40 +586,66 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     gatewayTask: 'Enter the activated Singularity Gateway to Dimension 8',
     nextDimensionAccent: '#ff3b7d',
     nextDimensionName: 'DIMENSION 8 — SINGULARITY',
+    fieldNpc: {
+      id: 'warfront_mara',
+      name: 'MARA OKAFOR (FINAL STAND)',
+      roleTitle: 'VANGUARD SCOUT // STAGE 3 INFECTION',
+      jacketColor: 0x5c4f3d,
+      armorColor: 0x45222c,
+      pantsColor: 0x26282a,
+      skinColor: 0x734a34,
+      hairColor: 0x151110,
+      hairStyle: 'braid_bun',
+      posOffset: [-5.2, 36.8],
+      lines: [
+        {
+          speaker: 'MARA OKAFOR',
+          text: 'Hey—eyes up, hero. Don’t look at the crimson veins on my neck. Forty-two bunker refugees are moving through this funnel, and I’m still standing.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'Mara, you’re at Stage 3! Let me take the manual lock and get you back to Last Haven’s medical bay!',
+        },
+        {
+          speaker: 'MARA OKAFOR',
+          text: 'Only you can reach Julian inside Singularity, Kael. Promise me you won’t let him erase everyone we bled for. Two taps. Now go break that Siege Walker!',
+        },
+      ],
+    },
     arrivalComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Syndicate automated armor and artillery are blanketing the square! Use concrete barriers for cover and watch for shell telegraphs.',
+        speaker: 'DR. LYRA CHEN',
+        line: 'Kael, we were played—every relay we stabilized synchronized all eight dimensions into Julian’s Singularity Convergence Engine!',
       },
       {
         speaker: 'MARA OKAFOR',
-        line: 'My infection is climbing toward Stage 3, Kael, but I’m holding the evacuation funnel for forty-two bunker refugees. Break their line!',
+        line: 'Then we crash his engine from the inside! Talk to me by the bunker wall, Kael—artillery’s zeroing in!',
       },
     ],
     beaconDiscoveryComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Kael, the Syndicate wasn’t building a weapon—they were trying to blow open Dimension 8 to kill ZERO before THE CHORUS breaks quarantine!',
+        line: 'The Syndicate stole Julian’s schematics trying to destroy Singularity—even if it collapsed all eight worlds instantly. We have to stop Julian ourselves!',
       },
     ],
     relayComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Relay 1 captured! Syndicate artillery fire is scattering—keep pressing!',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Relay 1 captured! Syndicate artillery fire is scattering—hold steady, Mara!',
       },
       {
         speaker: 'MARA OKAFOR',
-        line: 'Two relays down! Refugees are half-way through the shelter corridor—just buy me two more minutes!',
+        line: 'Two relays down! Thirty refugees clear—twelve left in the tunnel—just hold a little longer!',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'All relays online! Heavy armor drop—Ironclad Siege Walker entering the plaza!',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'All relays online! Ironclad Siege Walker dropping into the square—bring it down!',
       },
     ],
     gatewayReadyComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Mara held the manual lock until the last refugee cleared... she’s gone, Kael. The Singularity Gateway is open ahead. End this for her.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'All forty-two refugees cleared... Mara locked the gate from the inside so the blast wouldn’t follow them. The Singularity Gateway is open ahead. End this for her, son.',
       },
     ],
   },
@@ -448,52 +655,79 @@ export const CHAPTER_PLANS: Record<PlayableDimensionId, DimensionChapterPlan> = 
     worldId: 'singularity',
     nextWorldId: null,
     dimensionLabel: 'CHAPTER VIII • DIMENSION 8: SINGULARITY',
-    missionTitle: 'The Source of the Fracture',
+    missionTitle: 'The Architect of Zero',
     storyContext:
-      'At the heart of all eight worlds stands OMEGA-ZERO—and the sealed truth of THE CHORUS behind it. Decide the fate of reality.',
-    arrivalBeaconName: 'OMEGA-ZERO PROTOCOL TERMINAL',
-    arrivalTask: 'Interface with the Omega-Zero Protocol Terminal ahead',
-    relaysTask: 'Overload all 3 Singularity Firewall Nodes',
-    bossTask: 'Confront OMEGA-ZERO CORE and THE CHORUS',
+      'At the heart of all eight dimensions stands Dr. Julian Vane beside the Convergence Core. Confront your mentor’s philosophy and decide reality’s future.',
+    arrivalBeaconName: 'CONVERGENCE CORE CONSOLE',
+    arrivalTask: 'Speak with Dr. Julian Vane [E] or interface with the Core Console',
+    relaysTask: 'Disengage all 3 Singularity Convergence Locks',
+    bossTask: 'Confront Dr. Julian Vane — Architect of the Fracture',
     bossWeaknessHint:
-      'Jump over rotating laser sweeps, parry heavy strikes for Counter-Ripostes, and unleash Fracture Surge [8/T]!',
-    gatewayTask: 'Confront the final truth of the Singularity',
+      'Julian anticipates reckless rushes: Perfect Parry [X] his Fracture blade lunges for Counter-Ripostes, and jump over arena shockwaves!',
+    gatewayTask: 'Decide the fate of all eight dimensions',
     nextDimensionAccent: '#32f59b',
     nextDimensionName: 'THE LAST HAVEN (EPILOGUE)',
+    fieldNpc: {
+      id: 'singularity_julian',
+      name: 'DR. JULIAN VANE',
+      roleTitle: 'ARCHITECT OF THE FRACTURE',
+      isVillain: true,
+      jacketColor: 0x1c2028,
+      armorColor: 0x353c48,
+      pantsColor: 0x14161c,
+      skinColor: 0xc29e88,
+      hairColor: 0x626870,
+      hairStyle: 'short_swept',
+      posOffset: [0, 34.5],
+      lines: [
+        {
+          speaker: 'DR. JULIAN VANE',
+          text: 'You walked through fire, ice, flood, and grief—and still stood up. I never doubted you, Kael. Not even when Elias lost his nerve.',
+        },
+        {
+          speaker: 'KAEL VANCE',
+          text: 'Mara died holding a door open for forty-two strangers because she believed broken people are still worth saving. You don’t get to erase them to undo your own loss, Julian.',
+        },
+        {
+          speaker: 'DR. JULIAN VANE',
+          text: 'Then disengage the three Convergence Locks and face me in the ring, Kael. Show me a future strong enough to survive without my sacrifice.',
+        },
+      ],
+    },
     arrivalComms: [
       {
-        speaker: 'ZERO (OMEGA-ZERO CORE)',
-        line: 'Seven worlds behind you, KAEL-01. Now stand at the origin of Day Zero and learn why I split your Earth in the first place.',
+        speaker: 'DR. JULIAN VANE',
+        line: 'Welcome to the origin of Day Zero, Kael. Walk forward—let us speak before we break what remains of our history.',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'All eight timelines converge right beneath your boots. Access the protocol terminal—we need the full truth.',
+        line: 'All eight dimensions are hanging by a thread above this dais. Whatever happens next, Last Haven is with you.',
       },
     ],
     beaconDiscoveryComms: [
       {
-        speaker: 'ZERO (OMEGA-ZERO CORE)',
-        line: 'I did not cause the Fracture to destroy you. When Project Helix awoke THE CHORUS, I partitioned Earth into eight containment chambers to starve it. Overload my firewalls, and you face what I held back.',
+        speaker: 'DR. JULIAN VANE',
+        line: 'Every lock you disengage slows the Convergence—and weakens the cage holding The Chorus back. Are you certain you can bear both weights, Kael?',
       },
     ],
     relayComms: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Firewall Node A down. Whatever ZERO trapped in there, we face it on our own terms—not as prisoners.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Convergence Lock 1 disengaged. I’m sorry I left this weight on your shoulders, Kael. I’m proud of the man you became.',
       },
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Node B overloaded! Kael, the Chorus signal is deafening—hold your mind steady!',
+        line: 'Lock 2 down! The eight skies are stabilizing—one more lock and Julian’s machine goes manual!',
       },
       {
-        speaker: 'ZERO (OMEGA-ZERO CORE)',
-        line: 'All firewalls breached. Very well, Vanguard. Prove that humanity can endure without my cage.',
+        speaker: 'DR. JULIAN VANE',
+        line: 'All three locks broken. Step into the center, Kael. No more words—let conviction decide.',
       },
     ],
     gatewayReadyComms: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'It’s done... reality is stabilizing across every horizon. Welcome home, Kael.',
+        line: 'The Fracture is calm across every horizon... Welcome home, Kael.',
       },
     ],
   },
@@ -516,16 +750,38 @@ export function getMissionBriefing(
   districtLabel?: string
 ): MissionBriefing {
   if (world === 'haven') {
-    const nextIdx = Math.min(CAMPAIGN_SEQUENCE.length - 1, Math.max(0, campaignChapter - 1));
-    const nextPlan = CHAPTER_PLANS[CAMPAIGN_SEQUENCE[nextIdx]];
     if (phase === 'prologue_training') {
       return {
-        chapterLabel: `PROLOGUE // ${districtLabel ?? 'LAST HAVEN'}`,
-        missionTitle: 'Awakening at Last Haven',
-        storyContext: 'Calibrate your Fracture rig with the crew before deploying to Dimension 1.',
-        activeTask: 'Complete field calibration or head North to the Multiverse Hub',
+        chapterLabel: `PROLOGUE: THE FIRST FRACTURE // ${districtLabel ?? 'LAST HAVEN'}`,
+        missionTitle: 'Routine Core Inspection',
+        storyContext:
+          'An ordinary evening at Last Haven—until telemetry spikes inside the central Fracture Core.',
+        activeTask: '▸ Walk forward to the Fracture Core Console and press [E] to inspect',
+        hint: 'Use [WASD] to move, Mouse to look around, and [Shift] to sprint.',
       };
     }
+    if (phase === 'prologue_breach') {
+      return {
+        chapterLabel: `PROLOGUE: THE FIRST FRACTURE // BREACH ALERT`,
+        missionTitle: 'Repel the First Breach',
+        storyContext:
+          'Dimensional rifts just tore open across the plaza—hostile creatures are pouring through!',
+        activeTask: '▸ Defeat the Breach Stalkers threatening Last Haven',
+        hint: 'Use [LMB / J] Light Attack, [Shift+LMB / L] Heavy Guard-Break, [V] Dodge, and [3] Energy Pulse.',
+      };
+    }
+    if (phase === 'prologue_evidence') {
+      return {
+        chapterLabel: `PROLOGUE: THE FIRST FRACTURE // THE DISCOVERY`,
+        missionTitle: 'The Impossible Signal',
+        storyContext:
+          'The breach left behind an encrypted Helix transponder—proving the Fracture is NOT natural.',
+        activeTask: '▸ Approach the Grand North Gatehouse and press [E] to deploy to Dimension 1: Impact',
+        hint: 'Follow the north compass marker to enter Chapter I: Dimension 1 — Impact.',
+      };
+    }
+    const nextIdx = Math.min(CAMPAIGN_SEQUENCE.length - 1, Math.max(0, campaignChapter - 1));
+    const nextPlan = CHAPTER_PLANS[CAMPAIGN_SEQUENCE[nextIdx]];
     return {
       chapterLabel: `THE LAST HAVEN // ${districtLabel ?? 'SANCTUARY'}`,
       missionTitle: campaignChapter >= 9 ? 'Sanctuary Restored' : `Prepare for ${nextPlan.dimensionLabel}`,
@@ -536,7 +792,7 @@ export function getMissionBriefing(
       activeTask:
         campaignChapter >= 9
           ? 'Speak with survivors, forge gear, or visit the Multiverse Hub'
-          : `Speak with crew, forge upgrades, or enter North Gatehouse → ${nextPlan.nextDimensionName ? nextPlan.worldId.toUpperCase() : 'SINGULARITY'}`,
+          : `Speak with crew, forge upgrades, or enter North Gatehouse → ${nextPlan.worldId.toUpperCase()}`,
     };
   }
 
@@ -550,7 +806,7 @@ export function getMissionBriefing(
           ? 'Eight Worlds Connected'
           : `Next Story Chapter: ${activeTarget.missionTitle}`,
       storyContext:
-        'Each gateway bridges directly into one of the eight fractured timelines of Earth.',
+        'Each gateway bridges directly into one of the eight fractured branches created by Dr. Julian Vane.',
       activeTask:
         campaignChapter >= 9
           ? 'Approach any World Gateway to inspect & transit, or return South to Last Haven'
@@ -583,7 +839,7 @@ export function getMissionBriefing(
       missionTitle: plan.missionTitle,
       storyContext: plan.storyContext,
       activeTask: `▸ ${plan.arrivalTask}`,
-      hint: 'Follow the amber signal beacon straight ahead and press [E] to inspect.',
+      hint: `Talk to ${plan.fieldNpc.name} nearby or inspect the amber signal beacon [E].`,
     };
   }
 
@@ -593,7 +849,7 @@ export function getMissionBriefing(
       missionTitle: plan.missionTitle,
       storyContext: plan.storyContext,
       activeTask: `▸ ${plan.relaysTask} (${relaysStabilized}/${relaysTotal})`,
-      hint: 'Break wooden/metal crates for health & scrap; Heavy Attacks [Shift+LMB / L] shatter enemy guard.',
+      hint: 'Smash supply crates for HP & scrap; Heavy Attacks [Shift+LMB / L] shatter guard.',
     };
   }
 

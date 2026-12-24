@@ -3,6 +3,7 @@ import {
   ABILITY_COMBOS,
   ACHIEVEMENTS_CATALOG,
   COMMANDER_DIALOGUE,
+  DIFFICULTY_PROFILES,
   EVOLUTION_PATHS,
   MULTIPLAYER_MODES,
   STORY_CHAPTERS,
@@ -41,6 +42,7 @@ import {
 } from '../systems/symbioteSystem.js';
 import type {
   AbilityComboDef,
+  DifficultyLevel,
   EvolutionPath,
   GameSettings,
   GraphicsQuality,
@@ -56,6 +58,7 @@ import type {
   RemotePlayerState,
   RoomSummary,
   SaveData,
+  SubtitleSize,
   SuitColorId,
   SymbioteMutationId,
   WeaponId,
@@ -199,9 +202,14 @@ export class HudManager {
   private symSlots: HTMLElement[] = [];
   private symCdMasks: HTMLElement[] = [];
 
-  private activeDialogueLines: string[] = COMMANDER_DIALOGUE;
-  private activeDialogueNpc: 'vance' | 'lyra' | 'rook' | 'mara' = 'vance';
+  private activeDialogueLines: Array<{ speaker: string; text: string }> = COMMANDER_DIALOGUE.map((text) => ({
+    speaker: 'COMMANDER ELIAS VANCE // MISSION HQ',
+    text,
+  }));
+  private activeDialogueNpc: 'vance' | 'lyra' | 'rook' | 'mara' | 'custom' = 'vance';
+  private customDialogueOnCta: (() => void) | null = null;
   private dialogueIndex = 0;
+  private subtitlesEnabled = true;
   private alertTimer = 0;
   private comboTimer = 0;
   private whisperTimer = 0;
@@ -383,11 +391,19 @@ export class HudManager {
     document.getElementById('dlg-deploy')!.addEventListener('click', () => {
       this.cb.onUiClick();
       const npc = this.activeDialogueNpc;
+      const customCb = this.customDialogueOnCta;
       this.closeDialogue();
-      if (npc === 'rook') this.openCharacterModal(this.lastSave);
-      else if (npc === 'lyra') this.openCodexModal();
-      else if (npc === 'mara') this.openStoryModal();
-      else this.openWorldsModal();
+      if (npc === 'custom') {
+        customCb?.();
+      } else if (npc === 'rook') {
+        this.openCharacterModal(this.lastSave);
+      } else if (npc === 'lyra') {
+        this.openCodexModal();
+      } else if (npc === 'mara') {
+        this.openStoryModal();
+      } else {
+        this.openWorldsModal();
+      }
     });
     document.getElementById('dlg-close')!.addEventListener('click', () => {
       this.cb.onUiClick();
@@ -450,6 +466,13 @@ export class HudManager {
     if (mc) mc.textContent = String(save.completedWorlds.length);
     const mlore = document.getElementById('menu-lore');
     if (mlore) mlore.textContent = String(save.discoveredLore.length);
+    const mdiff = document.getElementById('menu-difficulty');
+    if (mdiff) {
+      const prof = DIFFICULTY_PROFILES[save.settings.difficulty ?? 'normal'];
+      mdiff.textContent = prof.label;
+    }
+
+    this.applyAccessibilitySettings(save.settings);
 
     this.levelEl.textContent = String(save.level);
     this.shardsEl.textContent = String(save.fractureShards);
@@ -548,10 +571,29 @@ export class HudManager {
     this.modalBackdrop.classList.remove('hidden');
   }
 
+  public applyAccessibilitySettings(settings: GameSettings): void {
+    this.subtitlesEnabled = settings.subtitlesEnabled ?? true;
+    const size = settings.subtitleSize ?? 'medium';
+    const commsPx = size === 'small' ? '11px' : size === 'large' ? '15px' : '12.5px';
+    const dlgPx = size === 'small' ? '13px' : size === 'large' ? '18px' : '15px';
+    const csPx = size === 'small' ? '14px' : size === 'large' ? '20px' : '16px';
+    this.commsText.style.fontSize = commsPx;
+    const dlgEl = document.getElementById('dlg-text');
+    if (dlgEl) dlgEl.style.fontSize = dlgPx;
+    const csEl = document.getElementById('cs-line');
+    if (csEl) {
+      csEl.style.fontSize = csPx;
+      csEl.style.opacity = this.subtitlesEnabled ? '1' : '0.18';
+    }
+    if (!this.subtitlesEnabled) {
+      this.commsBar.classList.add('hidden');
+    }
+  }
+
   public openDialogue(speaker: 'vance' | 'lyra' | 'rook' | 'mara' = 'vance', clearedCount?: number): void {
     const idx = Math.max(0, Math.min(8, clearedCount ?? this.lastSave?.completedWorlds.length ?? 0));
     this.activeDialogueNpc = speaker;
-    this.activeDialogueLines = HAVEN_DIALOGUE[speaker]?.[idx] ?? COMMANDER_DIALOGUE;
+    this.customDialogueOnCta = null;
     const titles: Record<'vance' | 'lyra' | 'rook' | 'mara', string> = {
       vance: 'COMMANDER ELIAS VANCE // MISSION HQ',
       lyra: 'DR. LYRA CHEN // FRACTURE RESEARCH LAB',
@@ -564,18 +606,40 @@ export class HudManager {
       rook: 'OPEN WEAPON FORGE',
       mara: 'CAMPAIGN CHRONICLES',
     };
-    document.getElementById('dlg-speaker')!.textContent = titles[speaker];
+    const rawLines = HAVEN_DIALOGUE[speaker]?.[idx] ?? COMMANDER_DIALOGUE;
+    this.activeDialogueLines = rawLines.map((text) => ({ speaker: titles[speaker], text }));
     document.getElementById('dlg-deploy')!.textContent = deployLabels[speaker];
     this.dialogueIndex = 0;
     this.dialogueBox.classList.remove('hidden');
     this.renderDialogueLine();
   }
 
+  public openCustomDialogue(
+    headerSubtitle: string,
+    lines: Array<{ speaker: string; text: string }>,
+    ctaLabel = 'CONTINUE MISSION',
+    onCta?: () => void
+  ): void {
+    this.activeDialogueNpc = 'custom';
+    this.customDialogueOnCta = onCta ?? null;
+    this.activeDialogueLines = lines.map((l) => ({
+      speaker: `${l.speaker} // ${headerSubtitle}`,
+      text: l.text,
+    }));
+    document.getElementById('dlg-deploy')!.textContent = ctaLabel;
+    this.dialogueIndex = 0;
+    this.dialogueBox.classList.remove('hidden');
+    this.renderDialogueLine();
+  }
+
   private renderDialogueLine(): void {
+    const speakerEl = document.getElementById('dlg-speaker')!;
     const textEl = document.getElementById('dlg-text')!;
     const nextBtn = document.getElementById('dlg-next')!;
     const deployBtn = document.getElementById('dlg-deploy')!;
-    textEl.textContent = this.activeDialogueLines[this.dialogueIndex];
+    const entry = this.activeDialogueLines[this.dialogueIndex];
+    speakerEl.textContent = entry.speaker;
+    textEl.textContent = entry.text;
     const isLast = this.dialogueIndex >= this.activeDialogueLines.length - 1;
     nextBtn.classList.toggle('hidden', isLast);
     deployBtn.classList.toggle('hidden', !isLast);
@@ -586,7 +650,10 @@ export class HudManager {
       this.dialogueIndex++;
       this.renderDialogueLine();
     } else {
+      const isCustom = this.activeDialogueNpc === 'custom';
+      const cb = this.customDialogueOnCta;
       this.closeDialogue();
+      if (isCustom) cb?.();
     }
   }
 
@@ -719,7 +786,11 @@ export class HudManager {
     }
     this.commsSpeaker.textContent = next.speaker;
     this.commsText.textContent = next.line;
-    this.commsBar.classList.remove('hidden');
+    if (this.subtitlesEnabled) {
+      this.commsBar.classList.remove('hidden');
+    } else {
+      this.commsBar.classList.add('hidden');
+    }
     this.commsTimer = next.duration;
   }
 
@@ -814,24 +885,83 @@ export class HudManager {
 
   public openStoryModal(): void {
     const ending = resolveCampaignEnding(this.lastSave.storyChoices, this.lastSave.evolutionPath);
+    const clearedCount = this.lastSave.completedWorlds.length;
+    const diffProf = DIFFICULTY_PROFILES[this.lastSave.settings.difficulty ?? 'normal'];
+    const vaneDossier =
+      clearedCount >= 4
+        ? 'Former Lead Physicist of Project Helix and Kael Vance’s childhood mentor. After his daughter Elena died in Chamber Zero on Day Zero, Julian partitioned the dying timeline into 8 branches to harvest Fracture resonance and reconstruct ONE unbroken Earth—even if it erases every survivor inside the eight worlds and Last Haven.'
+        : clearedCount >= 2
+          ? 'Identity confirmed: Dr. Julian Vane—Lead Architect of Project Helix, presumed dead on Day Zero. Encrypted relays confirm he is steering the eight dimensional convergences deliberately.'
+          : 'Unknown architect broadcasting on pre-Fracture Helix Band-Zero. Someone engineered the dimensional split deliberately.';
+
     this.modalContent.innerHTML = `
       <div class="modal-header">
-        <h2 class="modal-title">AFTERZERO 8-CHAPTER CAMPAIGN</h2>
+        <h2 class="modal-title">AFTERZERO CHRONICLES — CAMPAIGN JOURNAL</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
       </div>
       <div style="background: rgba(45,226,255,0.08); border: 1px solid var(--border-cyan); padding: 12px 14px;">
-        <div style="font-size: 11px; letter-spacing: 0.16em; color: var(--cyan);">CAMPAIGN ALIGNMENT PROJECTION (${this.lastSave.completedWorlds.length} / 8 WORLDS STABILIZED)</div>
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size: 11px; letter-spacing: 0.16em; color: var(--cyan);">
+          <span>CAMPAIGN PROGRESS (${clearedCount} / 8 DIMENSIONS STABILIZED)</span>
+          <span style="color:var(--amber);">DIFFICULTY: ${escapeHtml(diffProf.label)}</span>
+        </div>
         <div style="font-size: 16px; font-weight: 700; margin-top: 4px; color: var(--amber);">${escapeHtml(ending.title)}</div>
         <div style="font-size: 13px; color: var(--muted); margin-top: 4px;">${escapeHtml(ending.epilogue)}</div>
       </div>
+
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--amber);">KEY CHARACTERS &amp; ANTAGONIST DOSSIER</div>
+      <div class="world-grid">
+        <div class="world-card" style="padding:10px; border-color:rgba(255,59,125,0.45);">
+          <div class="world-card-top">
+            <span style="font-weight:700; font-size:13px; color:#ff6996;">DR. JULIAN VANE</span>
+            <span class="world-tag tag-live">ARCHITECT 01</span>
+          </div>
+          <p class="world-desc">${escapeHtml(vaneDossier)}</p>
+        </div>
+        <div class="world-card" style="padding:10px; border-color:rgba(45,226,255,0.35);">
+          <div class="world-card-top">
+            <span style="font-weight:700; font-size:13px; color:var(--cyan);">KAEL VANCE</span>
+            <span class="world-tag tag-clear">PROTAGONIST</span>
+          </div>
+          <p class="world-desc">Vanguard Scout pulled from Chamber Zero by Julian Vane on Day Zero. Now carries the resonance anchor linking all eight worlds—and the choice of what survives the final convergence.</p>
+        </div>
+        <div class="world-card" style="padding:10px;">
+          <div class="world-card-top">
+            <span style="font-weight:700; font-size:13px;">CMDR. ELIAS VANCE &amp; DR. LYRA CHEN</span>
+            <span class="world-tag tag-clear">LAST HAVEN</span>
+          </div>
+          <p class="world-desc">${clearedCount >= 3 ? 'Elias co-signed Helix’s ignition order out of fear of total extinction and guards Last Haven in penance. Lyra leads the Fracture Lab searching for a peaceful stabilization.' : 'Commander Elias Vance holds Last Haven together while Dr. Lyra Chen decodes the dimensional rifts.'}</p>
+        </div>
+        <div class="world-card" style="padding:10px;">
+          <div class="world-card-top">
+            <span style="font-weight:700; font-size:13px;">MARA OKAFOR</span>
+            <span class="world-tag ${clearedCount >= 7 ? 'tag-soon' : 'tag-live'}">${clearedCount >= 7 ? 'FALLEN HERO' : 'FIELD SCOUT'}</span>
+          </div>
+          <p class="world-desc">${clearedCount >= 7 ? 'Held the Warfront orbital bridge at Stage 3 Symbiote infection so six hundred civilian refugees could cross into Last Haven. Her sacrifice won the road to Singularity.' : 'Vanguard recon scout tracking Julian Vane’s signal across the eight worlds alongside Kael.'}</p>
+        </div>
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">PROLOGUE &amp; EIGHT INTERCONNECTED CHAPTERS</div>
       <div style="display:grid; gap:7px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 12px; background:rgba(16,24,38,0.88); border:1px solid rgba(45,226,255,0.28);">
+          <div>
+            <span style="font-size:14px; font-weight:700;">Prologue: The First Fracture</span>
+            ${this.lastSave.prologueCompleted ? '<span class="world-tag tag-clear" style="margin-left:8px;">COMPLETED</span>' : ''}
+            <div style="font-size:11px; color:var(--muted);">Inspect the Fracture Core in Last Haven, repel the first Breach Stalkers, and trace Julian Vane’s Band-Zero signal.</div>
+          </div>
+          <button id="ch-prologue-go" class="btn btn-small btn-primary" type="button">PLAY PROLOGUE</button>
+        </div>
         ${STORY_CHAPTERS.map((c) => {
-          const cleared = c.worldId !== 'haven' && this.lastSave.completedWorlds.includes(c.worldId as PlayableDimensionId);
+          const isDim = c.worldId !== 'haven';
+          const cleared = isDim && this.lastSave.completedWorlds.includes(c.worldId as PlayableDimensionId);
+          const choice = isDim ? this.lastSave.storyChoices[c.worldId as PlayableDimensionId] : undefined;
+          const fieldNpc = isDim ? CHAPTER_PLANS[c.worldId as PlayableDimensionId]?.fieldNpc : null;
           return `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 12px; background:rgba(16,24,38,0.88); border:1px solid rgba(255,255,255,0.1);">
             <div>
               <span style="font-size:14px; font-weight:700;">${escapeHtml(c.title)}</span>
               ${cleared ? '<span class="world-tag tag-clear" style="margin-left:8px;">STABILIZED</span>' : ''}
+              ${choice ? `<span class="world-tag tag-live" style="margin-left:6px;">CHOICE: ${escapeHtml(choice.toUpperCase())}</span>` : ''}
+              ${fieldNpc ? `<div style="font-size:11px; color:var(--muted);">Key Contact: ${escapeHtml(fieldNpc.name)} (${escapeHtml(fieldNpc.roleTitle)})</div>` : ''}
             </div>
             <button class="btn btn-small ${c.worldId === 'haven' ? 'btn-primary' : 'btn-amber'} ch-go" data-world="${c.worldId}" type="button">
               ${c.worldId === 'haven' ? 'ENTER HUB' : 'PLAY CHAPTER'}
@@ -842,6 +972,10 @@ export class HudManager {
     `;
     this.showModal();
     document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    document.getElementById('ch-prologue-go')?.addEventListener('click', () => {
+      this.closeModal();
+      this.cb.onStartPrologue();
+    });
     this.modalContent.querySelectorAll<HTMLButtonElement>('.ch-go').forEach((btn) => {
       btn.addEventListener('click', () => {
         const wid = btn.dataset.world as WorldId;
@@ -1363,6 +1497,9 @@ export class HudManager {
 
   public openSettingsModal(settings: GameSettings): void {
     const qualities: GraphicsQuality[] = ['low', 'medium', 'high', 'ultra'];
+    const difficulties: DifficultyLevel[] = ['story', 'normal', 'hard', 'nightmare'];
+    const subSizes: SubtitleSize[] = ['small', 'medium', 'large'];
+    const activeDiff = DIFFICULTY_PROFILES[settings.difficulty ?? 'normal'];
     const bindingKeys: Array<keyof KeyBindings> = [
       'forward',
       'backward',
@@ -1381,24 +1518,73 @@ export class HudManager {
 
     this.modalContent.innerHTML = `
       <div class="modal-header">
-        <h2 class="modal-title">SYSTEM &amp; CONTROLS SETTINGS</h2>
+        <h2 class="modal-title">DIFFICULTY, ACCESSIBILITY &amp; SYSTEM SETTINGS</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
       </div>
+
+      <div style="background:rgba(16,26,42,0.92); border:1px solid var(--border-amber); padding:11px 13px; display:flex; flex-direction:column; gap:8px;">
+        <div style="font-size:11px; letter-spacing:0.15em; color:var(--amber);">COMBAT &amp; SURVIVAL DIFFICULTY</div>
+        <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          ${difficulties
+            .map((d) => {
+              const prof = DIFFICULTY_PROFILES[d];
+              const active = (settings.difficulty ?? 'normal') === d;
+              return `<button class="btn btn-small s-diff ${active ? 'btn-amber' : ''}" data-d="${d}" type="button">${prof.label}</button>`;
+            })
+            .join('')}
+        </div>
+        <div style="font-size:12px; color:#d8e8fa;">${escapeHtml(activeDiff.summary)}</div>
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.12em; color:var(--cyan);">ACCESSIBILITY &amp; SUBTITLES</div>
       <div class="setting-row">
-        <span>Music Volume</span>
+        <span>Subtitles &amp; Live Radio Comms Text</span>
+        <button id="s-subs" class="btn btn-small" type="button">${settings.subtitlesEnabled ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <span>Subtitle Size</span>
+        <div style="display:flex; gap:6px;">
+          ${subSizes
+            .map(
+              (sz) =>
+                `<button class="btn btn-small s-subsize ${(settings.subtitleSize ?? 'medium') === sz ? 'btn-primary' : ''}" data-sz="${sz}" type="button">${sz.toUpperCase()}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+      <div class="setting-row">
+        <span>Dialogue Volume (${Math.round((settings.dialogueVolume ?? 0.85) * 100)}%)</span>
+        <input id="s-dlg-vol" type="range" min="0" max="1" step="0.05" value="${settings.dialogueVolume ?? 0.85}" />
+      </div>
+      <div class="setting-row">
+        <span>Music Volume (${Math.round(settings.bgmVolume * 100)}%)</span>
         <input id="s-bgm" type="range" min="0" max="1" step="0.05" value="${settings.bgmVolume}" />
       </div>
       <div class="setting-row">
-        <span>SFX Volume</span>
+        <span>Sound Effects Volume (${Math.round(settings.sfxVolume * 100)}%)</span>
         <input id="s-sfx" type="range" min="0" max="1" step="0.05" value="${settings.sfxVolume}" />
       </div>
       <div class="setting-row">
-        <span>Mouse Sensitivity</span>
+        <span>Cinematic Voice-Over (Speech Synthesis)</span>
+        <button id="s-vo" class="btn btn-small" type="button">${settings.voiceOverEnabled ? 'ON' : 'OFF'}</button>
+      </div>
+
+      <div style="font-size:12px; letter-spacing:0.12em; color:var(--cyan); margin-top:4px;">CAMERA, DISPLAY &amp; GRAPHICS</div>
+      <div class="setting-row">
+        <span>Camera Sensitivity (${settings.mouseSensitivity.toFixed(1)}x)</span>
         <input id="s-sens" type="range" min="0.4" max="2.2" step="0.1" value="${settings.mouseSensitivity}" />
       </div>
       <div class="setting-row">
         <span>Camera FOV (${settings.fov}°)</span>
         <input id="s-fov" type="range" min="52" max="82" step="2" value="${settings.fov}" />
+      </div>
+      <div class="setting-row">
+        <span>Screen Shake Intensity (${Math.round((settings.screenShakeScale ?? 0.85) * 100)}%)</span>
+        <input id="s-shake" type="range" min="0" max="1" step="0.05" value="${settings.screenShakeScale ?? 0.85}" />
+      </div>
+      <div class="setting-row">
+        <span>Display Brightness (${Math.round((settings.brightness ?? 1.02) * 100)}%)</span>
+        <input id="s-bright" type="range" min="0.75" max="1.35" step="0.03" value="${settings.brightness ?? 1.02}" />
       </div>
       <div class="setting-row">
         <span>Graphics Quality Preset</span>
@@ -1416,9 +1602,10 @@ export class HudManager {
         <button id="s-bloom" class="btn btn-small" type="button">${settings.bloomEnabled ? 'ENABLED' : 'OFF'}</button>
       </div>
       <div class="setting-row">
-        <span>Cinematic Voice-Over (Speech Synthesis)</span>
-        <button id="s-vo" class="btn btn-small" type="button">${settings.voiceOverEnabled ? 'ON' : 'OFF'}</button>
+        <span>Motion Blur (Sprint &amp; Dash Peripheral)</span>
+        <button id="s-mblur" class="btn btn-small" type="button">${settings.motionBlurEnabled ? 'ON' : 'OFF'}</button>
       </div>
+
       <div style="font-size:12px; letter-spacing:0.12em; color:var(--cyan); margin-top:4px;">KEY REMAPPING (CLICK A BINDING THEN PRESS ANY KEY)</div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:6px;">
         ${bindingKeys
@@ -1446,6 +1633,28 @@ export class HudManager {
     this.showModal();
     document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
     document.getElementById('s-done')!.addEventListener('click', () => this.closeModal());
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.s-diff').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = btn.dataset.d as DifficultyLevel;
+        this.cb.onUpdateSettings({ difficulty: d });
+        this.openSettingsModal(this.lastSave.settings);
+      });
+    });
+    document.getElementById('s-subs')!.addEventListener('click', (e) => {
+      const next = !this.lastSave.settings.subtitlesEnabled;
+      this.cb.onUpdateSettings({ subtitlesEnabled: next });
+      (e.target as HTMLButtonElement).textContent = next ? 'ON' : 'OFF';
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.s-subsize').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sz = btn.dataset.sz as SubtitleSize;
+        this.cb.onUpdateSettings({ subtitleSize: sz });
+        this.openSettingsModal(this.lastSave.settings);
+      });
+    });
+    document.getElementById('s-dlg-vol')!.addEventListener('input', (e) => {
+      this.cb.onUpdateSettings({ dialogueVolume: Number((e.target as HTMLInputElement).value) });
+    });
     document.getElementById('s-bgm')!.addEventListener('input', (e) => {
       this.cb.onUpdateSettings({ bgmVolume: Number((e.target as HTMLInputElement).value) });
     });
@@ -1458,6 +1667,12 @@ export class HudManager {
     document.getElementById('s-fov')!.addEventListener('input', (e) => {
       this.cb.onUpdateSettings({ fov: Number((e.target as HTMLInputElement).value) });
     });
+    document.getElementById('s-shake')!.addEventListener('input', (e) => {
+      this.cb.onUpdateSettings({ screenShakeScale: Number((e.target as HTMLInputElement).value) });
+    });
+    document.getElementById('s-bright')!.addEventListener('input', (e) => {
+      this.cb.onUpdateSettings({ brightness: Number((e.target as HTMLInputElement).value) });
+    });
     this.modalContent.querySelectorAll<HTMLButtonElement>('.s-qual').forEach((btn) => {
       btn.addEventListener('click', () => {
         const q = btn.dataset.q as GraphicsQuality;
@@ -1469,6 +1684,11 @@ export class HudManager {
       const next = !this.lastSave.settings.bloomEnabled;
       this.cb.onUpdateSettings({ bloomEnabled: next });
       (e.target as HTMLButtonElement).textContent = next ? 'ENABLED' : 'OFF';
+    });
+    document.getElementById('s-mblur')!.addEventListener('click', (e) => {
+      const next = !this.lastSave.settings.motionBlurEnabled;
+      this.cb.onUpdateSettings({ motionBlurEnabled: next });
+      (e.target as HTMLButtonElement).textContent = next ? 'ON' : 'OFF';
     });
     document.getElementById('s-vo')!.addEventListener('click', (e) => {
       const next = !this.lastSave.settings.voiceOverEnabled;
@@ -1782,6 +2002,10 @@ export class HudManager {
 
     if (data.missionPhase === 'prologue_training') {
       this.waveTag.textContent = 'PROLOGUE';
+    } else if (data.missionPhase === 'prologue_breach') {
+      this.waveTag.textContent = 'BREACH ALERT!';
+    } else if (data.missionPhase === 'prologue_evidence') {
+      this.waveTag.textContent = 'PROLOGUE FINALE';
     } else if (data.world === 'haven') {
       this.waveTag.textContent = data.infectionStage >= 3 ? 'QUARANTINE ALERT!' : 'SANCTUARY';
     } else if (data.world === 'multiverse_hub') {
