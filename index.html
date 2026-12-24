@@ -1230,6 +1230,7 @@
           <div class="compass-bar">
             <span id="compass-heading">N</span>
             <span class="compass-marker" id="compass-target">PORTAL 24m</span>
+            <span id="hud-time-weather" style="font-size:10px; color:#b8d4ec; letter-spacing:0.08em;">09:30 DAY • CLEAR</span>
             <span id="hud-wave-tag">SAFE ZONE</span>
           </div>
           <div id="mp-match-banner" class="hidden"></div>
@@ -1248,8 +1249,9 @@
 
         <div class="hud-top-right">
           <div class="hud-actions-row">
+            <button id="hud-btn-map" class="hud-mini-btn" type="button">MAP [M]</button>
             <button id="hud-btn-worlds" class="hud-mini-btn" type="button">WORLDS</button>
-            <button id="hud-btn-codex" class="hud-mini-btn" type="button">CODEX</button>
+            <button id="hud-btn-codex" class="hud-mini-btn" type="button">QUESTS</button>
             <button id="hud-btn-forge" class="hud-mini-btn" type="button">FORGE</button>
             <button id="hud-btn-mp" class="hud-mini-btn" type="button">SQUAD</button>
             <button id="hud-btn-mute" class="hud-mini-btn" type="button">SFX: ON</button>
@@ -1283,13 +1285,21 @@
         <div class="relay-track"><div id="relay-fill"></div></div>
       </div>
 
-      <!-- Realm Zero Interactive 3D Builder Toolbar -->
+      <!-- Realm Zero Interactive 3D World & Story Builder Toolbar -->
       <div id="rz-toolbar" class="hidden">
         <button class="rz-btn active" data-rz-piece="platform" type="button">PLATFORM</button>
+        <button class="rz-btn" data-rz-piece="shelter" type="button">SHELTER</button>
+        <button class="rz-btn" data-rz-piece="wall" type="button">WALL</button>
+        <button class="rz-btn" data-rz-piece="road" type="button">ROAD</button>
+        <button class="rz-btn" data-rz-piece="bridge" type="button">BRIDGE</button>
         <button class="rz-btn" data-rz-piece="tower" type="button">TOWER</button>
+        <button class="rz-btn" data-rz-piece="lamp" type="button">LAMP</button>
+        <button class="rz-btn" data-rz-piece="tree" type="button">TREE</button>
+        <button class="rz-btn" data-rz-piece="story_npc" type="button" style="border-color:var(--amber);">STORY NPC</button>
         <button class="rz-btn" data-rz-piece="relay" type="button">RELAY</button>
+        <button class="rz-btn" data-rz-piece="boss_core" type="button" style="border-color:var(--crimson);">BOSS</button>
         <button class="rz-btn" data-rz-piece="jumppad" type="button">JUMPPAD</button>
-        <button class="rz-btn" data-rz-piece="purifier" type="button">PURIFIER</button>
+        <button class="rz-btn" data-rz-piece="purifier" type="button">CAMPFIRE</button>
         <button class="rz-btn" data-rz-piece="spawner" type="button">SPAWNER</button>
         <button class="rz-btn" data-rz-piece="hazard" type="button">HAZARD</button>
         <button class="rz-btn" data-rz-piece="crystal" type="button">CRYSTAL</button>
@@ -1298,12 +1308,13 @@
         <button class="rz-btn" data-rz-act="height_up" type="button">Y+</button>
         <button class="rz-btn" data-rz-act="height_down" type="button">Y-</button>
         <button class="rz-btn" data-rz-act="biome" type="button">BIOME</button>
+        <button class="rz-btn" data-rz-act="story_editor" type="button" style="border-color:var(--green);">STORY &amp; RULES</button>
         <button class="rz-btn" data-rz-act="undo" type="button">UNDO</button>
         <button class="rz-btn" data-rz-act="publish" type="button" style="border-color:var(--amber);">PUBLISH</button>
         <button class="rz-btn play-toggle" id="rz-play-btn" data-rz-act="toggle_play" type="button">TEST PLAY</button>
       </div>
 
-      <div class="controls-hint" id="hud-controls-hint">LMB Light • Shift+LMB/L Heavy • RMB/K Carbine • V Dodge • X Block/Parry • E Execute/Interact • 1-8 Fracture • C Cure</div>
+      <div class="controls-hint" id="hud-controls-hint">LMB Light • Shift+LMB Heavy • RMB Carbine • Hold Space Glide • M World Map • V Dodge • X Parry • E Interact/Zipline • 1-8 Fracture</div>
 
       <div class="hud-bottom">
         <div class="vitals-panel">

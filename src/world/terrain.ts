@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PlayableDimensionId } from '../types.js';
+import { OPEN_WORLD_REGIONS } from './openWorldData.js';
 
 function hash2(ix: number, iz: number): number {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
@@ -49,13 +50,24 @@ const KEY_PADS: ReadonlyArray<readonly [number, number, number]> = [
   [0, -54, 8.0],   // Extraction portal
 ];
 
-/** Returns 0 inside flattened gameplay pads, smoothly blending to 1 outside them. */
-function gameplayFlatMask(x: number, z: number): number {
+/** Returns 0 inside flattened gameplay pads & open-world settlements, smoothly blending to 1 outside them. */
+function gameplayFlatMask(worldId: PlayableDimensionId, x: number, z: number): number {
   let mask = 1;
   for (const [px, pz, rad] of KEY_PADS) {
     const d = Math.hypot(x - px, z - pz);
     if (d < rad + 7) {
       mask = Math.min(mask, smoothstep(rad, rad + 7, d));
+    }
+  }
+  const regions = OPEN_WORLD_REGIONS[worldId];
+  if (regions) {
+    for (const reg of regions) {
+      if (reg.x === 0 && reg.z === 0) continue;
+      const d = Math.hypot(x - reg.x, z - reg.z);
+      const flatR = reg.category === 'settlement' ? 14 : 11;
+      if (d < flatR + 9) {
+        mask = Math.min(mask, smoothstep(flatR, flatR + 9, d));
+      }
     }
   }
   return mask;
@@ -87,8 +99,8 @@ function warpedFbm(x: number, z: number, octaves = 4): number {
  */
 export function sampleWorldTerrainHeight(worldId: PlayableDimensionId, x: number, z: number): number {
   const r = Math.hypot(x, z);
-  const padMask = gameplayFlatMask(x, z);
-  const outerRim = smoothstep(56, 86, r);
+  const padMask = gameplayFlatMask(worldId, x, z);
+  const outerRim = smoothstep(144, 186, r);
 
   switch (worldId) {
     case 'impact': {
@@ -150,8 +162,8 @@ export function buildSculptedTerrainMesh(
   worldId: PlayableDimensionId,
   material: THREE.MeshStandardMaterial
 ): { mesh: THREE.Mesh; geometry: THREE.BufferGeometry } {
-  const size = 210;
-  const segs = 92;
+  const size = 380;
+  const segs = 112;
   const geo = new THREE.PlaneGeometry(size, size, segs, segs);
   geo.rotateX(-Math.PI / 2);
 

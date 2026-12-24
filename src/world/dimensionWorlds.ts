@@ -16,8 +16,14 @@ import {
   type RealisticFireHandle,
 } from '../core/advancedShaders.js';
 import { buildSculptedTerrainMesh, sampleWorldTerrainHeight } from './terrain.js';
-import { buildHumanRig } from '../entities/humanRig.js';
+import { buildHumanRig, type HumanRigHandles } from '../entities/humanRig.js';
 import { CHAPTER_PLANS, type FieldNpcStoryDef } from '../story/campaignDirector.js';
+import {
+  OPEN_WORLD_REGIONS,
+  WORLD_ZIPLINES,
+  type OpenWorldRegionDef,
+  type ZiplineRouteDef,
+} from './openWorldData.js';
 import type { ArchitectBlock, PhysicsDebris, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from './havenWorld.js';
 import type { ActiveMeteor, FractureRelayNode, ShockwaveRing } from './impactWorld.js';
@@ -99,6 +105,28 @@ export interface WorldDestructibleCrate {
   rewardKind: 'med' | 'energy' | 'scrap';
 }
 
+export interface OpenWorldRegionRuntime {
+  def: OpenWorldRegionDef;
+  pos: THREE.Vector3;
+  detailGroup: THREE.Group;
+  sitePos: THREE.Vector3 | null;
+  siteActivated: boolean;
+  siteBeaconMat?: THREE.MeshStandardMaterial;
+  npcPos: THREE.Vector3 | null;
+  npcGroup: THREE.Group | null;
+  npcRig: HumanRigHandles | null;
+  npcHomePos: THREE.Vector3 | null;
+  npcPatrolAngle: number;
+  lanternLights: THREE.PointLight[];
+  lanternMats: THREE.MeshStandardMaterial[];
+}
+
+export interface ZiplineRuntime {
+  def: ZiplineRouteDef;
+  startPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+}
+
 export interface DimensionWorldContext {
   worldId: PlayableDimensionId;
   atmosphere: WorldAtmosphereConfig;
@@ -116,6 +144,8 @@ export interface DimensionWorldContext {
   salvageCaches: WorldSalvageCache[];
   purgeNodes: WorldPurgeNode[];
   destructibles: WorldDestructibleCrate[];
+  regions: OpenWorldRegionRuntime[];
+  ziplines: ZiplineRuntime[];
   storyBeaconPos: THREE.Vector3;
   storyBeaconInspected: boolean;
   fieldNpc: FieldNpcStoryDef;
@@ -132,6 +162,9 @@ export interface DimensionWorldContext {
   setStoryBeaconInspected(done: boolean): void;
   setFieldNpcTalked(done: boolean): void;
   setFieldNpcVisible(visible: boolean): void;
+  setRegionSiteActivated(regionId: string, done: boolean): void;
+  setEncounterMarker(pos: THREE.Vector3 | null): void;
+  updateStreamingAndLife(dt: number, elapsed: number, playerPos: THREE.Vector3, nightFactor: number): void;
   setExtractionActive(active: boolean, accentHex?: number): void;
   setCureCratePos(pos: { x: number; z: number } | null): void;
   setReflectionsEnabled(enabled: boolean): void;
@@ -451,7 +484,7 @@ export function createDimensionWorld(
 
   const getGroundY = (x: number, z: number): number => sampleWorldTerrainHeight(worldId, x, z);
 
-  const arenaHalfSize = 68;
+  const arenaHalfSize = 152;
   const craterCenter = new THREE.Vector3(0, getGroundY(0, 0), 0);
   const spawnPos = new THREE.Vector3(0, getGroundY(0, 44), 44);
   const storyBeaconPos = new THREE.Vector3(0, getGroundY(0, 26), 26);
@@ -1532,6 +1565,285 @@ export function createDimensionWorld(
   group.add(fieldNpcGroup);
   disposables.push(npcRingMat);
 
+  // =========================================================================
+  // OPEN-WORLD EXPANSION: 5 AUTHORED REGIONS (SETTLEMENTS, VAULTS, RUINS, RIDGES),
+  // LIVING PATROLLING NPCs, NIGHT LANTERNS, ZIPLINES & DYNAMIC ENCOUNTER BEACON
+  // =========================================================================
+  const regions: OpenWorldRegionRuntime[] = [];
+  const ziplines: ZiplineRuntime[] = [];
+  const regionDefs = OPEN_WORLD_REGIONS[worldId] ?? [];
+
+  for (let rIdx = 0; rIdx < regionDefs.length; rIdx++) {
+    const def = regionDefs[rIdx];
+    const ry = getGroundY(def.x, def.z);
+    const rPos = new THREE.Vector3(def.x, ry, def.z);
+    const detailGroup = new THREE.Group();
+    detailGroup.position.copy(rPos);
+    const lanternLights: THREE.PointLight[] = [];
+    const lanternMats: THREE.MeshStandardMaterial[] = [];
+    let sitePos: THREE.Vector3 | null = null;
+    let siteBeaconMat: THREE.MeshStandardMaterial | undefined;
+    let npcPos: THREE.Vector3 | null = null;
+    let npcGroup: THREE.Group | null = null;
+    let npcRig: HumanRigHandles | null = null;
+    let npcHomePos: THREE.Vector3 | null = null;
+
+    if (def.category !== 'citadel') {
+      const regAccent = new THREE.Color(def.accent).getHex();
+      const bannerMat = new THREE.MeshStandardMaterial({
+        color: regAccent,
+        emissive: regAccent,
+        emissiveIntensity: 0.32,
+        roughness: 0.65,
+      });
+      disposables.push(bannerMat);
+
+      if (def.category === 'settlement') {
+        // Accessible modular survivor shelter + pitched roof + glowing campfire/lantern hearth + faction flag!
+        const floorPad = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 0.35, 20), concreteMat);
+        floorPad.position.y = 0.16;
+        floorPad.receiveShadow = true;
+        detailGroup.add(floorPad);
+
+        // Two angled modular settlement cabins flanking the central hearth
+        for (const side of [-1, 1]) {
+          const cabin = new THREE.Group();
+          cabin.position.set(side * 6.8, 0.2, -3.2);
+          cabin.rotation.y = side * -0.35;
+          const backWall = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 0.42), facadeMat);
+          backWall.position.set(0, 1.7, -2.2);
+          backWall.castShadow = true;
+          const sideWallA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.4, 4.4), concreteMat);
+          sideWallA.position.set(-2.6, 1.7, 0);
+          const sideWallB = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.4, 4.4), concreteMat);
+          sideWallB.position.set(2.6, 1.7, 0);
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.36, 5.2), steelMat);
+          roof.position.set(0, 3.55, 0);
+          roof.castShadow = true;
+          cabin.add(backWall, sideWallA, sideWallB, roof);
+          detailGroup.add(cabin);
+          obstacles.push({
+            x: def.x + side * 6.8,
+            z: def.z - 3.2,
+            radius: 3.1,
+            height: ry + 3.8,
+          });
+        }
+
+        // Central Campfire / Thermal Hearth + Night Lanterns (brighten warmly at dusk/night!)
+        const hearthRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.24, 8, 16), basaltMat);
+        hearthRing.rotation.x = Math.PI / 2;
+        hearthRing.position.y = 0.35;
+        const lanternMat = new THREE.MeshStandardMaterial({
+          color: 0xffb85c,
+          emissive: 0xff8c2b,
+          emissiveIntensity: 1.35,
+          roughness: 0.25,
+        });
+        lanternMats.push(lanternMat);
+        disposables.push(lanternMat);
+        const emberCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), lanternMat);
+        emberCore.position.y = 0.58;
+        const campLight = new THREE.PointLight(0xff9c48, 4.2, 26, 1.6);
+        campLight.position.set(0, 2.2, 0);
+        lanternLights.push(campLight);
+        detailGroup.add(hearthRing, emberCore, campLight);
+
+        // Tall Faction Banner Mast visible from across the open world
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 12.5, 8), steelMat);
+        mast.position.set(-4.2, 6.25, 4.2);
+        const flag = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 0.12), bannerMat);
+        flag.position.set(-2.6, 11.1, 4.2);
+        detailGroup.add(mast, flag);
+
+        // Settlement purifier/rest hearth heals & warms player!
+        purifiers.push(rPos.clone());
+      } else if (def.category === 'underground') {
+        // Accessible Recessed Sub-Level Underground Vault / Blast-Door Bunker!
+        const frameTop = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.2, 5.4), concreteMat);
+        frameTop.position.set(0, 4.4, -2.5);
+        frameTop.castShadow = true;
+        const pillarL = new THREE.Mesh(new THREE.BoxGeometry(1.8, 4.6, 5.4), concreteMat);
+        pillarL.position.set(-3.4, 2.3, -2.5);
+        const pillarR = new THREE.Mesh(new THREE.BoxGeometry(1.8, 4.6, 5.4), concreteMat);
+        pillarR.position.set(3.4, 2.3, -2.5);
+        const backChamber = new THREE.Mesh(new THREE.BoxGeometry(8.4, 4.8, 0.7), gunmetalMat);
+        backChamber.position.set(0, 2.4, -5.2);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.45, 0.3), hazardMat);
+        stripe.position.set(0, 3.65, 0.28);
+        const vaultLanternMat = new THREE.MeshStandardMaterial({
+          color: regAccent,
+          emissive: regAccent,
+          emissiveIntensity: 1.25,
+        });
+        lanternMats.push(vaultLanternMat);
+        disposables.push(vaultLanternMat);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.25), vaultLanternMat);
+        lamp.position.set(0, 3.2, -1.5);
+        const vLight = new THREE.PointLight(regAccent, 3.6, 20, 1.8);
+        vLight.position.set(0, 2.8, -1.8);
+        lanternLights.push(vLight);
+        detailGroup.add(frameTop, pillarL, pillarR, backChamber, stripe, lamp, vLight);
+        obstacles.push({ x: def.x - 3.4, z: def.z - 2.5, radius: 1.6, height: ry + 5 });
+        obstacles.push({ x: def.x + 3.4, z: def.z - 2.5, radius: 1.6, height: ry + 5 });
+        obstacles.push({ x: def.x, z: def.z - 5.2, radius: 2.5, height: ry + 5 });
+      } else {
+        // Industrial / Ruins / Wilderness Landmark Complex with Recon Beacon Tower
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 8.8, 0.5, 14), concreteMat);
+        base.position.y = 0.25;
+        base.receiveShadow = true;
+        const spire = new THREE.Mesh(new THREE.BoxGeometry(3.8, 11.5, 3.8), def.category === 'industrial' ? gunmetalMat : facadeMat);
+        spire.position.set(-3.2, 5.75, -3.2);
+        spire.castShadow = true;
+        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, 8.5, 8), steelMat);
+        antenna.position.set(-3.2, 15.2, -3.2);
+        const topLampMat = new THREE.MeshStandardMaterial({
+          color: regAccent,
+          emissive: regAccent,
+          emissiveIntensity: 1.4,
+        });
+        lanternMats.push(topLampMat);
+        disposables.push(topLampMat);
+        const topOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), topLampMat);
+        topOrb.position.set(-3.2, 19.6, -3.2);
+        detailGroup.add(base, spire, antenna, topOrb);
+        obstacles.push({ x: def.x - 3.2, z: def.z - 3.2, radius: 2.6, height: ry + 12 });
+      }
+
+      // Interactive Regional Story / Sabotage / Puzzle Console Site
+      if (def.siteTitle) {
+        const sx = def.x + (def.category === 'underground' ? 0 : 2.8);
+        const sz = def.z + (def.category === 'underground' ? -2.2 : 2.6);
+        const sy = getGroundY(sx, sz);
+        sitePos = new THREE.Vector3(sx, sy, sz);
+        const cons = new THREE.Group();
+        cons.position.set(sx - def.x, sy - ry, sz - def.z);
+        const cBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.8), gunmetalMat);
+        cBase.position.y = 0.68;
+        cBase.castShadow = true;
+        siteBeaconMat = new THREE.MeshStandardMaterial({
+          color: regAccent,
+          emissive: regAccent,
+          emissiveIntensity: 1.25,
+          roughness: 0.2,
+        });
+        disposables.push(siteBeaconMat);
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 0.1), siteBeaconMat);
+        screen.position.set(0, 1.32, 0.42);
+        cons.add(cBase, screen);
+        detailGroup.add(cons);
+      }
+
+      // Living Region NPC with Daily Routine Patrol & Settlement Idle Behavior!
+      if (def.npcName) {
+        const nx = def.x + 2.2;
+        const nz = def.z + 4.4;
+        const ny = getGroundY(nx, nz);
+        npcPos = new THREE.Vector3(nx, ny, nz);
+        npcHomePos = npcPos.clone();
+        npcRig = buildHumanRig({
+          jacketColor: rIdx % 2 === 0 ? 0x384654 : 0x4c3a32,
+          armorColor: 0x262e38,
+          pantsColor: 0x1d2229,
+          skinColor: rIdx % 2 === 0 ? 0xd2a484 : 0x8e5e44,
+          hairColor: rIdx % 2 === 0 ? 0x221b17 : 0x5c4c40,
+          scarfColor: regAccent,
+          accentColor: regAccent,
+          hairStyle: rIdx % 2 === 0 ? 'bob' : 'short_swept',
+          tacticalGear: def.category !== 'settlement',
+        });
+        npcGroup = new THREE.Group();
+        npcGroup.position.copy(npcPos);
+        npcGroup.add(npcRig.root);
+        const nRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.85, 1.02, 24),
+          new THREE.MeshBasicMaterial({
+            color: regAccent,
+            transparent: true,
+            opacity: 0.6,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        nRing.rotation.x = -Math.PI / 2;
+        nRing.position.y = 0.08;
+        npcGroup.add(nRing);
+        group.add(npcGroup);
+      }
+
+      group.add(detailGroup);
+    }
+
+    regions.push({
+      def,
+      pos: rPos,
+      detailGroup,
+      sitePos,
+      siteActivated: false,
+      siteBeaconMat,
+      npcPos,
+      npcGroup,
+      npcRig,
+      npcHomePos,
+      npcPatrolAngle: rIdx * 1.4,
+      lanternLights,
+      lanternMats,
+    });
+  }
+
+  // Physical Overhead Zipline Routes connecting outer settlements/ridges to the central basin!
+  const zipDefs = WORLD_ZIPLINES[worldId] ?? [];
+  const cableMat = new THREE.MeshBasicMaterial({ color: 0xb8d4e8 });
+  disposables.push(cableMat);
+  for (const zd of zipDefs) {
+    const sy = getGroundY(zd.startX, zd.startZ);
+    const ey = getGroundY(zd.endX, zd.endZ);
+    const startPos = new THREE.Vector3(zd.startX, sy, zd.startZ);
+    const endPos = new THREE.Vector3(zd.endX, ey, zd.endZ);
+
+    for (const [px, py, pz, topH] of [
+      [zd.startX, sy, zd.startZ, 6.2],
+      [zd.endX, ey, zd.endZ, 4.2],
+    ] as Array<[number, number, number, number]>) {
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, topH, 8), steelMat);
+      pylon.position.set(px, py + topH * 0.5, pz);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 6, 16), trimMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(px, py + topH - 0.3, pz);
+      group.add(pylon, collar);
+    }
+
+    const pA = new THREE.Vector3(zd.startX, sy + 5.9, zd.startZ);
+    const pB = new THREE.Vector3(zd.endX, ey + 3.9, zd.endZ);
+    const cableLen = pA.distanceTo(pB);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, cableLen, 6), cableMat);
+    cable.position.copy(pA).lerp(pB, 0.5);
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pB.clone().sub(pA).normalize());
+    group.add(cable);
+    ziplines.push({ def: zd, startPos, endPos });
+  }
+
+  // Dynamic Random World Encounter Beacon (repositioned on demand by WorldSimulationEngine)
+  const encounterGroup = new THREE.Group();
+  encounterGroup.visible = false;
+  const encVolMat = createVolumetricLightMaterial(0xffb84c, 0.24);
+  volMaterials.push(encVolMat);
+  const encBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.4, 24, 12, 1, true), encVolMat);
+  encBeam.position.y = 12;
+  const encRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffb84c,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const encRing = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.25, 28), encRingMat);
+  encRing.rotation.x = -Math.PI / 2;
+  encRing.position.y = 0.12;
+  encounterGroup.add(encBeam, encRing);
+  group.add(encounterGroup);
+  disposables.push(encRingMat);
+
   // 8 Breakable Supply Crates (smash with Melee/Ranged/Abilities for HP, Energy & Scrap!)
   const crateCoords: Array<{ x: number; z: number; reward: 'med' | 'energy' | 'scrap' }> = [
     { x: -6.5, z: 36, reward: 'scrap' },
@@ -1707,6 +2019,8 @@ export function createDimensionWorld(
     salvageCaches,
     purgeNodes,
     destructibles,
+    regions,
+    ziplines,
     storyBeaconPos,
     get storyBeaconInspected() {
       return storyBeaconInspected;
@@ -1744,6 +2058,81 @@ export function createDimensionWorld(
     setFieldNpcVisible(visible: boolean) {
       fieldNpcVisible = visible;
       fieldNpcGroup.visible = visible;
+    },
+    setRegionSiteActivated(regionId: string, done: boolean) {
+      const reg = regions.find((r) => r.def.id === regionId);
+      if (!reg) return;
+      reg.siteActivated = done;
+      if (reg.siteBeaconMat) {
+        reg.siteBeaconMat.color.setHex(done ? 0x32f59b : new THREE.Color(reg.def.accent).getHex());
+        reg.siteBeaconMat.emissive.setHex(done ? 0x1ea86a : new THREE.Color(reg.def.accent).getHex());
+        reg.siteBeaconMat.emissiveIntensity = done ? 0.45 : 1.25;
+      }
+    },
+    setEncounterMarker(pos: THREE.Vector3 | null) {
+      if (pos) {
+        encounterGroup.position.copy(pos);
+        encounterGroup.visible = true;
+      } else {
+        encounterGroup.visible = false;
+      }
+    },
+    updateStreamingAndLife(dt: number, elapsed: number, playerPos: THREE.Vector3, nightFactor: number) {
+      for (const reg of regions) {
+        if (reg.def.category !== 'citadel') {
+          const dist = Math.hypot(playerPos.x - reg.pos.x, playerPos.z - reg.pos.z);
+          // Distance-based Open-World Region LOD Streaming
+          reg.detailGroup.visible = dist < 168;
+          const lMult = 0.45 + nightFactor * 1.45;
+          for (const pl of reg.lanternLights) {
+            pl.intensity = (reg.def.category === 'settlement' ? 4.0 : 3.2) * lMult;
+          }
+          for (const lm of reg.lanternMats) {
+            lm.emissiveIntensity = 0.8 + nightFactor * 1.1;
+          }
+        }
+        // Living Settlement NPC Daily Routine: patrol camp loop during day, warm by campfire at night!
+        if (reg.npcGroup && reg.npcRig && reg.npcHomePos && reg.npcPos) {
+          const distNpc = Math.hypot(playerPos.x - reg.npcPos.x, playerPos.z - reg.npcPos.z);
+          reg.npcGroup.visible = distNpc < 145;
+          if (reg.npcGroup.visible) {
+            if (distNpc < 5.5) {
+              // Turn naturally toward Kael when player approaches to speak
+              const faceYaw = Math.atan2(playerPos.x - reg.npcPos.x, playerPos.z - reg.npcPos.z);
+              reg.npcGroup.rotation.y = THREE.MathUtils.lerp(reg.npcGroup.rotation.y, faceYaw, Math.min(1, dt * 6));
+              reg.npcRig.legL.rotation.x = 0;
+              reg.npcRig.legR.rotation.x = 0;
+              reg.npcRig.chest.position.y = 0.24 + Math.sin(elapsed * 2.1) * 0.009;
+            } else {
+              // Daily routine: gentle patrol radius shrinks toward hearth/campfire at night
+              const patrolRadius = nightFactor > 0.5 ? 1.8 : 4.2;
+              reg.npcPatrolAngle += dt * (nightFactor > 0.5 ? 0.22 : 0.38);
+              const tx = reg.pos.x + Math.cos(reg.npcPatrolAngle) * patrolRadius;
+              const tz = reg.pos.z + Math.sin(reg.npcPatrolAngle) * patrolRadius;
+              const dx = tx - reg.npcPos.x;
+              const dz = tz - reg.npcPos.z;
+              const stepDist = Math.hypot(dx, dz);
+              if (stepDist > 0.15) {
+                const moveSpd = Math.min(stepDist, dt * 1.55);
+                reg.npcPos.x += (dx / stepDist) * moveSpd;
+                reg.npcPos.z += (dz / stepDist) * moveSpd;
+                reg.npcPos.y = getGroundY(reg.npcPos.x, reg.npcPos.z);
+                reg.npcGroup.position.copy(reg.npcPos);
+                reg.npcGroup.rotation.y = Math.atan2(dx, dz);
+                const stride = Math.sin(elapsed * 5.2 + reg.npcPatrolAngle) * 0.42;
+                reg.npcRig.legL.rotation.x = stride;
+                reg.npcRig.legR.rotation.x = -stride;
+                reg.npcRig.armL.rotation.x = -stride * 0.6;
+                reg.npcRig.armR.rotation.x = stride * 0.6;
+              }
+            }
+          }
+        }
+      }
+      if (encounterGroup.visible) {
+        const s = 1 + Math.sin(elapsed * 4.5) * 0.1;
+        encRing.scale.set(s, s, 1);
+      }
     },
     setExtractionActive(active: boolean, accentHex?: number) {
       extractionActive = active;

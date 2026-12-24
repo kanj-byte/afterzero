@@ -10,6 +10,20 @@ import {
 import { DEFAULT_SAVE, DIFFICULTY_PROFILES } from './data';
 import { CHAPTER_NARRATIVES } from './story';
 import {
+  ARMOR_TIERS,
+  FIGHTING_STYLES,
+  HOME_TROPHIES,
+  OPEN_WORLD_REGIONS,
+  WORLD_FACTIONS,
+  WORLD_ZIPLINES,
+} from '../world/openWorldData.js';
+import {
+  OPEN_WORLD_QUESTS,
+  getQuestsForWorld,
+  tryAdvanceOpenWorldQuests,
+} from '../story/openWorldCampaign.js';
+import { WorldSimulationEngine } from '../systems/worldSimulation.js';
+import {
   computeInfectionStage,
   detectAbilityCombo,
   escapeHtml,
@@ -236,4 +250,84 @@ test('Dr. Julian Vane villain arc and playable Prologue briefings are wired acro
   assert.match(p1.chapterLabel, /PROLOGUE/i);
   assert.match(p2.missionTitle, /BREACH/i);
   assert.match(p3.activeTask, /Impact/i);
+});
+
+test('Open-world expansion provides 40 regions, 16 factions, 16 ziplines, 24 unique questlines, and progression gear', () => {
+  let totalRegions = 0;
+  let totalZiplines = 0;
+  for (const dim of CAMPAIGN_SEQUENCE) {
+    const regs = OPEN_WORLD_REGIONS[dim];
+    assert.equal(regs.length, 5, `${dim} must have 5 open-world regions`);
+    assert.ok(regs.some((r) => r.category === 'settlement'));
+    assert.ok(regs.some((r) => r.category === 'underground'));
+    totalRegions += regs.length;
+
+    const facs = WORLD_FACTIONS[dim];
+    assert.equal(facs.length, 2);
+    assert.equal(facs[0].rivalId, facs[1].id);
+
+    totalZiplines += WORLD_ZIPLINES[dim].length;
+    assert.equal(getQuestsForWorld(dim).length, 3);
+  }
+  assert.equal(totalRegions, 40);
+  assert.equal(totalZiplines, 16);
+  assert.equal(OPEN_WORLD_QUESTS.length, 24);
+  assert.equal(ARMOR_TIERS.length, 3);
+  assert.equal(FIGHTING_STYLES.length, 3);
+  assert.equal(HOME_TROPHIES.length, 8);
+
+  // Verify real multi-step quest progression on Impact's main conspiracy arc
+  const completed: string[] = [];
+  const progress: Record<string, number> = {};
+  const r1 = tryAdvanceOpenWorldQuests('impact', 'impact_harbor_settlement', 'talk_region_npc', completed, progress);
+  assert.equal(r1.progressedQuests.length, 1);
+  assert.equal(r1.progressedQuests[0].completed, false);
+  const r2 = tryAdvanceOpenWorldQuests('impact', 'impact_helix_vault', 'activate_site', completed, progress);
+  assert.equal(r2.progressedQuests[0].completed, false);
+  const r3 = tryAdvanceOpenWorldQuests('impact', 'impact_harbor_settlement', 'activate_site', completed, progress);
+  assert.equal(r3.progressedQuests[0].completed, true);
+  assert.ok(completed.includes('q_impact_conspiracy'));
+});
+
+test('WorldSimulationEngine day/night cycle and expanded 16-piece Realm Zero story blueprints validate cleanly', () => {
+  const sim = new WorldSimulationEngine();
+  sim.setTimeHours(12.0);
+  const noon = sim.getDayNightState();
+  assert.equal(noon.phaseName, 'DAY');
+  assert.ok(noon.nightFactor < 0.1);
+
+  sim.setTimeHours(23.0);
+  const night = sim.getDayNightState();
+  assert.equal(night.phaseName, 'NIGHT');
+  assert.ok(night.nightFactor > 0.7);
+  assert.ok(night.lanternGlow > 0.7);
+
+  const bp = validateRealmZeroBlueprint({
+    id: 'my_custom_world',
+    name: 'Frontier Settlement',
+    author: 'KAEL',
+    biome: 'extinction',
+    gravityScale: 0.85,
+    pieces: [
+      { id: 's1', kind: 'shelter', x: 10, y: 0, z: 12, rotY: 0.4, scale: 1 },
+      { id: 'n1', kind: 'story_npc', x: 4, y: 0, z: 12, rotY: 0, scale: 1, label: 'ELDER NIRA' },
+      { id: 'b1', kind: 'boss_core', x: 0, y: 0, z: -20, rotY: 0, scale: 1.2 },
+    ],
+    story: {
+      title: 'Grove of Echoes',
+      briefing: 'Protect the custom sanctuary.',
+      npcName: 'ELDER NIRA',
+      npcDialogue: ['Line one.', 'Line two.'],
+      objectiveKind: 'boss',
+      terrainStyle: 'hills',
+      timeOfDay: 'dusk',
+      weather: 'storm',
+      privacy: 'friends',
+    },
+  });
+  assert.ok(bp);
+  assert.equal(bp.pieces.length, 3);
+  assert.equal(bp.story?.terrainStyle, 'hills');
+  assert.equal(bp.story?.privacy, 'friends');
+  assert.equal(bp.story?.npcDialogue.length, 2);
 });

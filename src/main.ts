@@ -44,6 +44,9 @@ import {
   getChapterIndexForWorld,
   getNextDimension,
 } from './story/campaignDirector.js';
+import { tryAdvanceOpenWorldQuests } from './story/openWorldCampaign.js';
+import { ARMOR_TIERS, HOME_TROPHIES, WORLD_FACTIONS } from './world/openWorldData.js';
+import { WorldSimulationEngine } from './systems/worldSimulation.js';
 import {
   BOSS_INTROS,
   CHAPTER_OUTROS,
@@ -93,8 +96,11 @@ import { RemotePlayerManager, WebSocketMultiplayerClient } from './net/multiplay
 import { HudManager } from './ui/hud.js';
 import type {
   AbilityComboDef,
+  ArmorTierId,
   EvolutionPath,
+  FightingStyleId,
   GameSettings,
+  HomeThemeId,
   MissionPhase,
   MultiplayerMatchState,
   MultiplayerMode,
@@ -104,6 +110,7 @@ import type {
   PlayerCustomization,
   RealmZeroBlueprint,
   RealmZeroPieceKind,
+  RealmZeroStoryConfig,
   SaveData,
   ScreenState,
   SymbioteMutationId,
@@ -163,6 +170,10 @@ class AfterzeroGame {
   private sound = new SoundSystem();
   private vfx = new VfxSystem();
   private symbiote = new SymbioteRuntime();
+  private worldSim = new WorldSimulationEngine();
+  private baseSunIntensity = 2.55;
+  private baseHemiIntensity = 1.25;
+  private baseFogDensity = 0.0042;
   private hud!: HudManager;
   private player!: PlayerController;
   private abilities = new FractureAbilitySystem();
@@ -533,6 +544,14 @@ class AfterzeroGame {
       onUpgradeAbility: (slotIdx) => this.upgradeAbility(slotIdx),
       onUnlockOrEquipWeapon: (id) => this.unlockOrEquipWeapon(id),
       onUpgradeWeapon: (id) => this.upgradeWeapon(id),
+      onUnlockOrEquipArmor: (id) => this.unlockOrEquipArmor(id),
+      onSelectFightingStyle: (id) => this.selectFightingStyle(id),
+      onSelectHomeTheme: (id) => this.selectHomeTheme(id),
+      onAdvanceWorldTime: (hours) => this.advanceWorldTime(hours),
+      onFastTravelRegion: (worldId, x, z, name) => this.fastTravelToRegion(worldId, x, z, name),
+      onOpenWorldMap: () => this.openWorldMap(),
+      onUpdateRealmZeroStory: (story) => this.updateRealmZeroStory(story),
+      getRealmZeroBlueprint: () => this.rzBlueprint,
       onCycleWeapon: () => this.cycleEquippedWeapon(),
       onCraftItem: (id) => this.craftFieldItem(id),
       onUnlockMutation: (id) => this.unlockSymbioteMutation(id),
@@ -641,7 +660,13 @@ class AfterzeroGame {
 
     this.player = new PlayerController(this.assets);
     this.player.setMutations(this.save.symbioteMutations);
+    this.player.setEquipment(
+      this.save.customization.armorTier ?? 'recon_jacket',
+      this.save.customization.fightingStyle ?? 'balanced',
+      this.save.evolutionPath
+    );
     this.player.applySuitColor(this.save.customization.suitColor);
+    this.worldSim.setTimeHours(this.save.worldTimeHours ?? 9.5);
     this.enemies = new EnemyManager(this.assets);
     this.remotePlayers = new RemotePlayerManager(this.assets);
     this.havenWorld = createHavenWorld(this.assets, this.archMats);
@@ -793,8 +818,22 @@ class AfterzeroGame {
           equippedWeapon: raw.equippedWeapon ?? def.equippedWeapon,
           unlockedWeapons: Array.isArray(raw.unlockedWeapons) && raw.unlockedWeapons.length > 0 ? raw.unlockedWeapons : def.unlockedWeapons,
           weaponRanks: { ...def.weaponRanks, ...(raw.weaponRanks ?? {}) },
+          unlockedArmorTiers:
+            Array.isArray(raw.unlockedArmorTiers) && raw.unlockedArmorTiers.length > 0
+              ? raw.unlockedArmorTiers
+              : def.unlockedArmorTiers,
           symbioteMutations: Array.isArray(raw.symbioteMutations) ? raw.symbioteMutations : [],
           discoveredLore: Array.isArray(raw.discoveredLore) ? raw.discoveredLore : [],
+          discoveredRegions: Array.isArray(raw.discoveredRegions) ? raw.discoveredRegions : [],
+          completedQuests: Array.isArray(raw.completedQuests) ? raw.completedQuests : [],
+          questStepProgress:
+            raw.questStepProgress && typeof raw.questStepProgress === 'object' ? raw.questStepProgress : {},
+          factionStanding:
+            raw.factionStanding && typeof raw.factionStanding === 'object' ? raw.factionStanding : {},
+          factionAlliances:
+            raw.factionAlliances && typeof raw.factionAlliances === 'object' ? raw.factionAlliances : {},
+          unlockedTrophies: Array.isArray(raw.unlockedTrophies) ? raw.unlockedTrophies : [],
+          worldTimeHours: Number.isFinite(raw.worldTimeHours) ? (raw.worldTimeHours as number) : 9.5,
           completedSideMissions: Array.isArray(raw.completedSideMissions) ? raw.completedSideMissions : [],
           achievements: Array.isArray(raw.achievements) ? raw.achievements : [],
           storyChoices: raw.storyChoices && typeof raw.storyChoices === 'object' ? raw.storyChoices : {},
@@ -937,9 +976,132 @@ class AfterzeroGame {
 
   private selectEvolutionPath(path: EvolutionPath): void {
     this.save.evolutionPath = path;
-    this.player.applyPathStats(path);
+    this.player.setEquipment(
+      this.save.customization.armorTier ?? 'recon_jacket',
+      this.save.customization.fightingStyle ?? 'balanced',
+      path
+    );
     this.hud.setSaveData(this.save);
     void this.persistSave();
+  }
+
+  private unlockOrEquipArmor(id: ArmorTierId): { ok: boolean; reason?: string } {
+    const def = ARMOR_TIERS.find((a) => a.id === id);
+    if (!def) return { ok: false, reason: 'Unknown armor tier' };
+    if (!this.save.unlockedArmorTiers.includes(id)) {
+      if (this.save.salvageScrap < def.scrapCost || this.save.fractureShards < def.shardCost) {
+        return { ok: false, reason: `Need ${def.scrapCost} Scrap & ${def.shardCost} Shards` };
+      }
+      this.save.salvageScrap -= def.scrapCost;
+      this.save.fractureShards -= def.shardCost;
+      this.save.unlockedArmorTiers.push(id);
+      this.sound.playRelayStabilized();
+    } else {
+      this.sound.playUiClick();
+    }
+    this.save.customization.armorTier = id;
+    this.player.setEquipment(
+      id,
+      this.save.customization.fightingStyle ?? 'balanced',
+      this.save.evolutionPath
+    );
+    this.player.hp = this.player.maxHp;
+    this.hud.setSaveData(this.save);
+    void this.persistSave();
+    return { ok: true };
+  }
+
+  private selectFightingStyle(id: FightingStyleId): void {
+    this.save.customization.fightingStyle = id;
+    this.player.setEquipment(
+      this.save.customization.armorTier ?? 'recon_jacket',
+      id,
+      this.save.evolutionPath
+    );
+    this.sound.playUiClick();
+    this.hud.setSaveData(this.save);
+    void this.persistSave();
+  }
+
+  private selectHomeTheme(id: HomeThemeId): void {
+    this.save.customization.homeTheme = id;
+    this.sound.playUiClick();
+    this.hud.setSaveData(this.save);
+    void this.persistSave();
+  }
+
+  private advanceWorldTime(hours: number): void {
+    this.worldSim.advanceHours(hours);
+    this.save.worldTimeHours = this.worldSim.timeHours;
+    this.player.hp = this.player.maxHp;
+    this.player.energy = 100;
+    this.player.stamina = 100;
+    this.sound.playCure();
+    const dn = this.worldSim.getDayNightState();
+    this.hud.showAlert(`RESTED +${hours}h • TIME IS NOW ${dn.timeLabel} (${dn.phaseName}) — VITALS RESTORED`, 3.0);
+    void this.persistSave();
+  }
+
+  private fastTravelToRegion(worldId: PlayableDimensionId, x: number, z: number, regionName: string): void {
+    if (this.activeWorld !== worldId) {
+      this.enterWorld(worldId, true);
+    }
+    if (this.dimensionWorld) {
+      const tx = THREE.MathUtils.clamp(x, -142, 142);
+      const tz = THREE.MathUtils.clamp(z + 6, -142, 142);
+      const ty = this.dimensionWorld.getGroundY(tx, tz);
+      this.player.pos.set(tx, ty, tz);
+      this.player.vel.set(0, 0, 0);
+      this.player.syncTransform();
+      this.cinematicPass?.setFractureWarp(0.65);
+      this.sound.playAbility(2);
+      this.hud.showAlert(`FAST TRAVELLED TO ${regionName.toUpperCase()}`, 2.6);
+    }
+  }
+
+  private openWorldMap(): void {
+    if (this.screen !== 'playing' && this.screen !== 'paused') return;
+    this.releasePointerLock();
+    const dn = this.worldSim.getDayNightState();
+    this.hud.openWorldMapModal(
+      this.activeWorld,
+      { x: this.player.pos.x, z: this.player.pos.z },
+      dn.timeLabel,
+      dn.phaseName,
+      this.worldSim.weather,
+      this.worldSim.activeEncounter
+    );
+  }
+
+  private updateRealmZeroStory(story: RealmZeroStoryConfig): void {
+    this.rzBlueprint.story = story;
+    this.rzBlueprint.name = story.title;
+    if (story.timeOfDay === 'dawn') this.worldSim.setTimeHours(6.5);
+    else if (story.timeOfDay === 'day') this.worldSim.setTimeHours(12.5);
+    else if (story.timeOfDay === 'dusk') this.worldSim.setTimeHours(18.2);
+    else if (story.timeOfDay === 'night') this.worldSim.setTimeHours(23.0);
+    this.worldSim.setWeather(story.weather);
+    if (this.realmZeroWorld) {
+      this.realmZeroWorld.rebuild(this.rzBlueprint);
+      this.applyDimensionAtmosphere(this.realmZeroWorld.atmosphere, this.rzBlueprint.biome);
+      if (this.multiplayer.isConnected() && this.multiplayer.isHost()) {
+        this.multiplayer.syncCreatorBlueprint(this.rzBlueprint);
+      }
+    }
+  }
+
+  private addFactionReputation(factionId: string | undefined, delta: number): void {
+    if (!factionId || delta === 0) return;
+    const prev = this.save.factionStanding[factionId] ?? 0;
+    this.save.factionStanding[factionId] = Math.max(-100, Math.min(100, prev + delta));
+    // Track alliance when trust reaches 30+
+    if (this.save.factionStanding[factionId] >= 30) {
+      const worldKey = (Object.keys(WORLD_FACTIONS) as PlayableDimensionId[]).find((w) =>
+        WORLD_FACTIONS[w].some((f) => f.id === factionId)
+      );
+      if (worldKey) this.save.factionAlliances[worldKey] = factionId;
+    }
+    this.hud.setSaveData(this.save);
   }
 
   private upgradeAbility(slotIdx: number): { ok: boolean; reason?: string } {
@@ -1220,11 +1382,14 @@ class AfterzeroGame {
     });
     this.fog.color.set('#5c7288');
     this.fog.density = 0.0042;
+    this.baseFogDensity = 0.0042;
     this.hemiLight.color.setHex(0x9ec8e8);
     this.hemiLight.groundColor.setHex(0x3b352e);
     this.hemiLight.intensity = 1.25;
+    this.baseHemiIntensity = 1.25;
     this.sunLight.color.setHex(0xffe4bc);
     this.sunLight.intensity = 2.55;
+    this.baseSunIntensity = 2.55;
     this.rimLight.color.setHex(0x6cb8e8);
     this.vfx.setWeather('none');
     this.cinematicPass?.setProfile(this.screen === 'title' ? 'title' : 'haven', 1.2);
@@ -1262,11 +1427,14 @@ class AfterzeroGame {
     this.sky.setAtmosphere(atmo.sky);
     this.fog.color.set(atmo.fogColor);
     this.fog.density = atmo.fogDensity;
+    this.baseFogDensity = atmo.fogDensity;
     this.hemiLight.color.setHex(atmo.hemiSky);
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
+    this.baseHemiIntensity = atmo.hemiIntensity;
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
+    this.baseSunIntensity = atmo.sunIntensity;
     this.rimLight.color.setHex(atmo.rimColor);
     this.vfx.setWeather(atmo.weather);
     this.cinematicPass?.setProfile(gradeKey, 1.2);
@@ -1338,6 +1506,7 @@ class AfterzeroGame {
     this.gravityOverrideTimer = 0;
     this.collapseTimer = 0;
     this.bossIntroTimer = 0;
+    this.worldSim.clearEncounter();
     if (this.dimensionWorld) {
       this.scene.remove(this.dimensionWorld.group);
       this.dimensionWorld.dispose();
@@ -1695,9 +1864,22 @@ class AfterzeroGame {
   }
 
   private handleRealmZeroAction(
-    act: 'place' | 'rotate' | 'height_up' | 'height_down' | 'biome' | 'undo' | 'toggle_play' | 'publish'
+    act:
+      | 'place'
+      | 'rotate'
+      | 'height_up'
+      | 'height_down'
+      | 'biome'
+      | 'undo'
+      | 'toggle_play'
+      | 'publish'
+      | 'story_editor'
   ): void {
     if (!this.realmZeroWorld) return;
+    if (act === 'story_editor') {
+      this.hud.openRealmZeroStoryEditor();
+      return;
+    }
     if (act === 'place') {
       if (this.rzBlueprint.pieces.length >= 115) {
         this.hud.showAlert('PIECE LIMIT REACHED (115 MAX)', 2.0);
@@ -1751,7 +1933,20 @@ class AfterzeroGame {
         this.realmZeroWorld.spawners.forEach((sp, i) => {
           this.enemies.spawn(i % 2 === 0 ? 'stalker' : 'spitter', sp.clone(), { variant });
         });
-        this.hud.showAlert('REALM ZERO PLAY TEST ACTIVE!', 2.4);
+        if (this.realmZeroWorld.bossCorePos) {
+          this.enemies.spawn('behemoth', this.realmZeroWorld.bossCorePos.clone(), {
+            name: `${this.rzBlueprint.story?.title ?? this.rzBlueprint.name} GUARDIAN`,
+            bossWorldId: this.rzBlueprint.biome,
+            tint: this.realmZeroWorld.atmosphere.bossTint,
+            scale: 1.0,
+            hpMultiplier: this.getDifficulty().enemyHpMult,
+          });
+        }
+        const brief = this.rzBlueprint.story?.briefing;
+        this.hud.showAlert(
+          brief ? `PLAY TEST: ${brief}` : 'REALM ZERO PLAY TEST ACTIVE!',
+          3.2
+        );
       } else {
         this.sound.setWorldAudio('realm_zero');
         this.hud.showAlert('RETURNED TO REALM ZERO BUILD MODE', 2.0);
@@ -1979,8 +2174,10 @@ class AfterzeroGame {
     if (!this.player.triggerHeavyAttack()) return;
     this.markGuidedTipSeen('heavy');
     this.sound.playAttack(2);
-    const dmgMult = this.player.getDamageMultiplier(this.save.evolutionPath);
+    const style = this.player.getFightingStyleDef();
+    const dmgMult = this.player.getDamageMultiplier(this.save.evolutionPath) * style.heavyDamageMult;
     const baseDmg = 52 * dmgMult;
+    const poiseDmg = Math.round(58 * style.poiseBreakMult);
     const fwd = this.player.getForwardDirection();
     const attackCenter = this.player.pos.clone().addScaledVector(fwd, 2.5);
 
@@ -2011,7 +2208,7 @@ class AfterzeroGame {
         if (e.dead) continue;
         const dist = Math.hypot(e.pos.x - attackCenter.x, e.pos.z - attackCenter.z);
         if (dist < e.radius + 3.6) {
-          this.applyEnemyDamageWithNet(e, baseDmg, fwd, 14, 58, true, true);
+          this.applyEnemyDamageWithNet(e, baseDmg, fwd, 14, poiseDmg, true, true);
           this.camShake = Math.max(this.camShake, 0.22);
           this.hitstopTimer = 0.045;
         }
@@ -2703,6 +2900,10 @@ class AfterzeroGame {
 
       if (dimId && !this.save.completedWorlds.includes(dimId)) {
         this.save.completedWorlds.push(dimId);
+        const trophy = HOME_TROPHIES.find((t) => t.worldId === dimId);
+        if (trophy && !this.save.unlockedTrophies.includes(trophy.id)) {
+          this.save.unlockedTrophies.push(trophy.id);
+        }
       }
       if (dimId) {
         const chIdx = getChapterIndexForWorld(dimId);
@@ -3061,7 +3262,11 @@ class AfterzeroGame {
         return;
       }
       if (e.code === 'KeyM') {
-        this.castSymbioteAbility(3);
+        if (this.player.getInfectionStage() >= 4 && !e.shiftKey) {
+          this.castSymbioteAbility(3);
+        } else {
+          this.openWorldMap();
+        }
         return;
       }
 
@@ -3140,8 +3345,10 @@ class AfterzeroGame {
 
   private handleIncomingPlayerDamage(dmg: number, inf: number, heavy: boolean, oxygenDrain = 0): void {
     const diff = this.getDifficulty();
+    const armorScale = Math.max(0.45, 1 - this.player.getArmorDamageReduction());
+    const reducedDmg = dmg * armorScale;
     const filteredInf = this.symbiote.filterIncomingInfection(inf * diff.infectionRateMult, this.save.evolutionPath);
-    const outcome = this.player.takeDamage(dmg, filteredInf, this.save.evolutionPath);
+    const outcome = this.player.takeDamage(reducedDmg, filteredInf, this.save.evolutionPath);
 
     if (outcome === 'parried') {
       this.sound.playParry();
@@ -3343,7 +3550,8 @@ class AfterzeroGame {
       if (this.keys.has(kb.backward) || this.keys.has('ArrowDown')) moveZ += 1;
     }
     const sprint = gp.sprint || this.keys.has(kb.sprint) || this.keys.has('ShiftRight');
-    const jump = gp.jump || this.jumpPressed;
+    const glideHold = !this.player.grounded && (this.keys.has(kb.jump) || this.keys.has('Space'));
+    const jump = gp.jump || this.jumpPressed || glideHold;
     this.jumpPressed = false;
 
     if (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1) {
@@ -3381,9 +3589,51 @@ class AfterzeroGame {
     const getGroundY =
       this.activeWorld === 'haven'
         ? this.havenWorld.getGroundY
-        : this.dimensionWorld
-          ? this.dimensionWorld.getGroundY
-          : undefined;
+        : this.activeWorld === 'realm_zero' && this.realmZeroWorld
+          ? this.realmZeroWorld.getGroundY
+          : this.dimensionWorld
+            ? this.dimensionWorld.getGroundY
+            : undefined;
+
+    // Tick Living World Simulation (24h Day/Night cycle, Dynamic Weather & Random Encounters!)
+    const simRes = this.worldSim.update(
+      dt,
+      this.activeWorld,
+      this.player.pos,
+      getGroundY ?? (() => 0),
+      Boolean(this.dimensionWorld && this.missionPhase !== 'impact_boss' && this.missionPhase !== 'chorus_boss')
+    );
+    const dayNight = simRes.dayNight;
+    if (this.activeWorld !== 'multiverse_hub') {
+      this.sunLight.intensity = this.baseSunIntensity * dayNight.sunIntensityScale;
+      this.hemiLight.intensity = this.baseHemiIntensity * dayNight.hemiIntensityScale;
+      this.fog.density = this.baseFogDensity * simRes.weatherFogScale;
+      this.currentSunDir.set(dayNight.sunDir[0], dayNight.sunDir[1], dayNight.sunDir[2]).normalize();
+      SHARED_SHADER_UNIFORMS.uSunDir.value.copy(this.currentSunDir);
+    }
+    if (simRes.weatherChangedTo && this.dimensionWorld) {
+      this.hud.showAlert(`WEATHER SHIFT: ${simRes.weatherChangedTo.toUpperCase()}`, 2.2);
+    }
+    if (simRes.spawnedEncounter && this.dimensionWorld) {
+      const enc = simRes.spawnedEncounter;
+      this.dimensionWorld.setEncounterMarker(enc.pos);
+      this.hud.showAlert(`WORLD EVENT: ${enc.title} — CHECK MAP [M]`, 4.2);
+      if (enc.kind === 'convoy_ambush' || enc.kind === 'apex_intrusion') {
+        const diff = this.getDifficulty();
+        const variant = getVariantForWorld(this.dimensionWorld.worldId);
+        this.enemies.spawn('stalker', enc.pos.clone().add(new THREE.Vector3(3.5, 0, 2)), {
+          variant,
+          hpMultiplier: diff.enemyHpMult,
+        });
+        this.enemies.spawn('brute', enc.pos.clone().add(new THREE.Vector3(-3.5, 0, -2)), {
+          variant,
+          hpMultiplier: diff.enemyHpMult,
+        });
+      }
+    }
+    if (this.dimensionWorld && !this.worldSim.activeEncounter) {
+      this.dimensionWorld.setEncounterMarker(null);
+    }
     const debris = this.getActiveDebris();
     const bounds =
       this.activeWorld === 'haven'
@@ -3760,6 +4010,18 @@ class AfterzeroGame {
         rz.setPreviewCursor(false, this.player.pos, this.rzSelectedPiece, 0);
       }
 
+      if (rz.storyNpcPos && !this.hud.isDialogueOpen() && this.player.pos.distanceTo(rz.storyNpcPos) < 4.2) {
+        interactText = `[E] TALK TO ${rz.storyNpcLabel}`;
+        this.currentInteractAction = () => {
+          this.releasePointerLock();
+          const lines = (this.rzBlueprint.story?.npcDialogue ?? ['Welcome to my Realm Zero world!']).map((text) => ({
+            speaker: rz.storyNpcLabel,
+            text,
+          }));
+          this.hud.openCustomDialogue(this.rzBlueprint.story?.title ?? this.rzBlueprint.name, lines, 'CLOSE');
+        };
+      }
+
       for (const jp of rz.jumpPads) {
         if (Math.hypot(this.player.pos.x - jp.pos.x, this.player.pos.z - jp.pos.z) < jp.radius && this.player.pos.y < jp.pos.y + 1.5) {
           this.player.vel.y = jp.boostY;
@@ -3929,6 +4191,143 @@ class AfterzeroGame {
       if (execTarget && !interactText) {
         interactText = `[E] EXECUTE FINISHER — ${execTarget.kind.toUpperCase()}`;
         this.currentInteractAction = () => this.performExecutionFinisher(execTarget);
+      }
+
+      // Tick Open-World Region LOD Streaming, Night Lanterns & Living Settlement NPC Daily Routines!
+      dw.updateStreamingAndLife(dt, this.elapsed, this.player.pos, dayNight.nightFactor);
+
+      // Discover Open-World Regions on exploration & check Ziplines / Settlement NPCs / Story Sites / Random Encounters!
+      for (const reg of dw.regions) {
+        const dReg = Math.hypot(this.player.pos.x - reg.pos.x, this.player.pos.z - reg.pos.z);
+        if (dReg < reg.def.radius && !this.save.discoveredRegions.includes(reg.def.id)) {
+          this.save.discoveredRegions.push(reg.def.id);
+          this.awardXpAndScore(120, 260, 25, 15);
+          this.sound.playStinger('objective');
+          this.hud.showAlert(`DISCOVERED REGION: ${reg.def.name.toUpperCase()} (FAST TRAVEL UNLOCKED — PRESS [M])`, 3.8);
+          void this.persistSave();
+        }
+        // Living Settlement / Faction NPC Conversation
+        if (
+          reg.npcPos &&
+          reg.def.npcName &&
+          reg.def.npcDialogue &&
+          !interactText &&
+          !this.hud.isDialogueOpen() &&
+          this.player.pos.distanceTo(reg.npcPos) < 4.4
+        ) {
+          interactText = `[E] TALK TO ${reg.def.npcName} (${reg.def.npcRole ?? 'SETTLEMENT'})`;
+          this.currentInteractAction = () => {
+            this.player.triggerInteractAnimation();
+            this.releasePointerLock();
+            this.hud.openCustomDialogue(reg.def.name.toUpperCase(), reg.def.npcDialogue!, 'CONTINUE', () => {
+              this.addFactionReputation(reg.def.npcFactionId, 15);
+              const qRes = tryAdvanceOpenWorldQuests(
+                dw.worldId,
+                reg.def.id,
+                'talk_region_npc',
+                this.save.completedQuests,
+                this.save.questStepProgress
+              );
+              for (const pq of qRes.progressedQuests) {
+                if (pq.completed) {
+                  this.awardXpAndScore(pq.quest.rewardXp, 500, pq.quest.rewardShards, pq.quest.rewardScrap);
+                  this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 25);
+                  this.sound.playStinger('objective');
+                  this.hud.showAlert(`QUEST COMPLETE: ${pq.quest.title.toUpperCase()}!`, 3.6);
+                } else {
+                  this.hud.showAlert(`QUEST UPDATED: ${pq.quest.title.toUpperCase()}`, 2.8);
+                }
+              }
+              void this.persistSave();
+            });
+          };
+        }
+        // Regional Story / Sabotage / Vault / Puzzle Site Interaction
+        if (
+          reg.sitePos &&
+          !reg.siteActivated &&
+          reg.def.siteActionLabel &&
+          !interactText &&
+          this.player.pos.distanceTo(reg.sitePos) < 4.2
+        ) {
+          interactText = reg.def.siteActionLabel;
+          this.currentInteractAction = () => {
+            this.player.triggerInteractAnimation();
+            dw.setRegionSiteActivated(reg.def.id, true);
+            this.sound.playRelayStabilized();
+            this.vfx.emitBurst(reg.sitePos!, new THREE.Color(reg.def.accent).getHex(), 20);
+            this.awardXpAndScore(140, 320, 30, 25);
+            this.addFactionReputation(reg.def.npcFactionId, 20);
+            if (reg.def.id === 'singularity_allied_staging') {
+              this.player.hp = this.player.maxHp;
+              this.player.energy = 100;
+            }
+            const qRes = tryAdvanceOpenWorldQuests(
+              dw.worldId,
+              reg.def.id,
+              'activate_site',
+              this.save.completedQuests,
+              this.save.questStepProgress
+            );
+            if (qRes.progressedQuests.length > 0) {
+              for (const pq of qRes.progressedQuests) {
+                if (pq.completed) {
+                  this.awardXpAndScore(pq.quest.rewardXp, 600, pq.quest.rewardShards, pq.quest.rewardScrap);
+                  this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 30);
+                  this.sound.playStinger('objective');
+                  this.hud.showAlert(`STORYLINE COMPLETE: ${pq.quest.title.toUpperCase()} (+${pq.quest.rewardShards} SHARDS)`, 4.0);
+                } else {
+                  this.hud.showAlert(`OBJECTIVE COMPLETE: ${pq.stepTitle}`, 3.2);
+                }
+              }
+            } else {
+              this.hud.showAlert(`${reg.def.siteTitle?.toUpperCase() ?? 'SITE'} COMPLETED (+30 SHARDS, +25 SCRAP)`, 3.2);
+            }
+            void this.persistSave();
+          };
+        }
+      }
+
+      // Dynamic Random World Encounter Resolution [E]
+      const activeEnc = this.worldSim.activeEncounter;
+      if (activeEnc && !activeEnc.resolved && !interactText && this.player.pos.distanceTo(activeEnc.pos) < 5.0) {
+        interactText = `[E] RESOLVE EVENT: ${activeEnc.title}`;
+        this.currentInteractAction = () => {
+          this.player.triggerInteractAnimation();
+          activeEnc.resolved = true;
+          dw.setEncounterMarker(null);
+          this.sound.playStinger('objective');
+          this.vfx.emitBurst(activeEnc.pos, 0x32f59b, 22);
+          this.awardXpAndScore(150, 350, activeEnc.rewardShards, activeEnc.rewardScrap);
+          const worldFacs = WORLD_FACTIONS[dw.worldId];
+          if (worldFacs?.[0]) this.addFactionReputation(worldFacs[0].id, 15);
+          this.hud.showAlert(
+            `EVENT RESOLVED: ${activeEnc.title} (+${activeEnc.rewardShards} SHARDS, +${activeEnc.rewardScrap} SCRAP)`,
+            3.6
+          );
+          void this.persistSave();
+        };
+      }
+
+      // Physical Zipline Traversal [E]
+      if (!interactText && !this.player.ziplining) {
+        for (const zip of dw.ziplines) {
+          if (this.player.pos.distanceTo(zip.startPos) < 4.2) {
+            interactText = `[E] RIDE ZIPLINE — ${zip.def.label}`;
+            this.currentInteractAction = () => {
+              this.sound.playAbility(5);
+              this.player.startZipline(zip.startPos, zip.endPos);
+            };
+            break;
+          } else if (this.player.pos.distanceTo(zip.endPos) < 4.2) {
+            interactText = `[E] RIDE ZIPLINE RETURN — ${zip.def.label}`;
+            this.currentInteractAction = () => {
+              this.sound.playAbility(5);
+              this.player.startZipline(zip.endPos, zip.startPos);
+            };
+            break;
+          }
+        }
       }
 
       // Stage A Arrival: Physical Chapter Field NPC / Hologram / Villain Interaction!
@@ -4340,10 +4739,14 @@ class AfterzeroGame {
       this.dimensionWorld &&
         ['blizzard', 'volcano', 'oxygen', 'spores'].includes(this.dimensionWorld.atmosphere.hazardKind)
     );
-    const districtLabel =
+    const activeRegionLabel =
       this.activeWorld === 'haven'
         ? this.havenWorld.getDistrictName(this.player.pos.x, this.player.pos.y, this.player.pos.z)
-        : undefined;
+        : this.dimensionWorld
+          ? this.dimensionWorld.regions.find(
+              (r) => Math.hypot(this.player.pos.x - r.pos.x, this.player.pos.z - r.pos.z) < r.def.radius
+            )?.def.name
+          : undefined;
 
     this.hud.updateHud({
       dt,
@@ -4379,7 +4782,8 @@ class AfterzeroGame {
       mpMode: this.multiplayer.getGameMode(),
       mpCount: this.multiplayer.getRemotePlayers().length + 1,
       mpMatch: this.latestMatchState,
-      districtLabel,
+      districtLabel: activeRegionLabel,
+      timeWeatherLabel: `${dayNight.timeLabel} ${dayNight.phaseName} • ${this.worldSim.weather.toUpperCase()}`,
     });
 
     this.multiplayer.broadcastPlayerState(

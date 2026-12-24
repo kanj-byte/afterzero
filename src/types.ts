@@ -64,6 +64,14 @@ export type InfectionStage = 0 | 1 | 2 | 3 | 4;
 
 export type WeaponId = 'rift_carbine' | 'plasma_scatter' | 'rail_lance';
 
+export type ArmorTierId = 'recon_jacket' | 'vanguard_plate' | 'aegis_harness';
+export type FightingStyleId = 'balanced' | 'phantom' | 'juggernaut';
+export type HomeThemeId = 'haven_steel' | 'warm_timber' | 'helix_clean';
+export type HairStyleId = 'short_swept' | 'bob' | 'buzz' | 'braid_bun';
+export type WeatherStateId = 'clear' | 'overcast' | 'storm' | 'squall';
+export type RealmZeroTerrainStyle = 'flat' | 'hills' | 'canyon' | 'archipelago';
+export type RealmZeroPrivacy = 'public' | 'friends' | 'private';
+
 export type SymbioteMutationId =
   | 'chitin_plate'
   | 'parasitic_siphon'
@@ -162,6 +170,10 @@ export interface PlayerCustomization {
   callsign: string;
   suitColor: SuitColorId;
   visorGlow: string;
+  hairStyle?: HairStyleId;
+  armorTier?: ArmorTierId;
+  fightingStyle?: FightingStyleId;
+  homeTheme?: HomeThemeId;
 }
 
 export interface SaveData {
@@ -191,8 +203,16 @@ export interface SaveData {
   equippedWeapon: WeaponId;
   unlockedWeapons: WeaponId[];
   weaponRanks: Record<WeaponId, number>;
+  unlockedArmorTiers: ArmorTierId[];
   symbioteMutations: SymbioteMutationId[];
   discoveredLore: string[];
+  discoveredRegions: string[];
+  completedQuests: string[];
+  questStepProgress: Record<string, number>;
+  factionStanding: Record<string, number>;
+  factionAlliances: Record<string, string>;
+  unlockedTrophies: string[];
+  worldTimeHours: number;
   completedSideMissions: string[];
   achievements: string[];
   storyChoices: Record<string, EvolutionPath>;
@@ -242,7 +262,15 @@ export type RealmZeroPieceKind =
   | 'purifier'
   | 'spawner'
   | 'hazard'
-  | 'crystal';
+  | 'crystal'
+  | 'shelter'
+  | 'wall'
+  | 'road'
+  | 'bridge'
+  | 'lamp'
+  | 'tree'
+  | 'story_npc'
+  | 'boss_core';
 
 export interface RealmZeroPiece {
   id: string;
@@ -252,6 +280,19 @@ export interface RealmZeroPiece {
   z: number;
   rotY: number;
   scale: number;
+  label?: string;
+}
+
+export interface RealmZeroStoryConfig {
+  title: string;
+  briefing: string;
+  npcName: string;
+  npcDialogue: string[];
+  objectiveKind: 'relays' | 'boss' | 'survive_and_talk';
+  terrainStyle: RealmZeroTerrainStyle;
+  timeOfDay: 'dawn' | 'day' | 'dusk' | 'night' | 'cycle';
+  weather: WeatherStateId;
+  privacy: RealmZeroPrivacy;
 }
 
 export interface RealmZeroBlueprint {
@@ -261,6 +302,7 @@ export interface RealmZeroBlueprint {
   biome: PlayableDimensionId;
   gravityScale: number;
   pieces: RealmZeroPiece[];
+  story?: RealmZeroStoryConfig;
   createdAt: number;
 }
 

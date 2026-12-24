@@ -31,6 +31,20 @@ import {
   type CommsMessage,
 } from '../story/campaignDirector.js';
 import {
+  OPEN_WORLD_QUESTS,
+  getActiveStepForQuest,
+  getQuestsForWorld,
+} from '../story/openWorldCampaign.js';
+import {
+  ARMOR_TIERS,
+  FIGHTING_STYLES,
+  HOME_THEMES,
+  HOME_TROPHIES,
+  OPEN_WORLD_REGIONS,
+  WORLD_FACTIONS,
+} from '../world/openWorldData.js';
+import type { ActiveWorldEncounter } from '../systems/worldSimulation.js';
+import {
   CRAFT_RECIPES,
   SYMBIOTE_ABILITIES,
   SYMBIOTE_MUTATIONS,
@@ -42,10 +56,14 @@ import {
 } from '../systems/symbioteSystem.js';
 import type {
   AbilityComboDef,
+  ArmorTierId,
   DifficultyLevel,
   EvolutionPath,
+  FightingStyleId,
   GameSettings,
   GraphicsQuality,
+  HairStyleId,
+  HomeThemeId,
   InfectionStage,
   KeyBindings,
   MissionPhase,
@@ -55,6 +73,9 @@ import type {
   PlayerCustomization,
   RealmZeroBlueprint,
   RealmZeroPieceKind,
+  RealmZeroPrivacy,
+  RealmZeroStoryConfig,
+  RealmZeroTerrainStyle,
   RemotePlayerState,
   RoomSummary,
   SaveData,
@@ -62,6 +83,7 @@ import type {
   SuitColorId,
   SymbioteMutationId,
   WeaponId,
+  WeatherStateId,
   WorldId,
 } from '../types.js';
 
@@ -75,6 +97,14 @@ export interface HudCallbacks {
   onUpgradeAbility: (slotIndex: number) => { ok: boolean; reason?: string };
   onUnlockOrEquipWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
   onUpgradeWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
+  onUnlockOrEquipArmor: (id: ArmorTierId) => { ok: boolean; reason?: string };
+  onSelectFightingStyle: (id: FightingStyleId) => void;
+  onSelectHomeTheme: (id: HomeThemeId) => void;
+  onAdvanceWorldTime: (hours: number) => void;
+  onFastTravelRegion: (worldId: PlayableDimensionId, x: number, z: number, regionName: string) => void;
+  onOpenWorldMap: () => void;
+  onUpdateRealmZeroStory: (story: RealmZeroStoryConfig) => void;
+  getRealmZeroBlueprint: () => RealmZeroBlueprint;
   onCycleWeapon: () => void;
   onCraftItem: (id: CraftRecipeId) => { ok: boolean; reason?: string };
   onUnlockMutation: (id: SymbioteMutationId) => { ok: boolean; reason?: string };
@@ -119,7 +149,16 @@ export interface HudCallbacks {
   onPublishCreatorWorld: (name: string) => Promise<boolean>;
   onRealmZeroSelectPiece: (kind: RealmZeroPieceKind) => void;
   onRealmZeroAction: (
-    action: 'place' | 'rotate' | 'height_up' | 'height_down' | 'biome' | 'undo' | 'toggle_play' | 'publish'
+    action:
+      | 'place'
+      | 'rotate'
+      | 'height_up'
+      | 'height_down'
+      | 'biome'
+      | 'undo'
+      | 'toggle_play'
+      | 'publish'
+      | 'story_editor'
   ) => void;
 }
 
@@ -188,6 +227,7 @@ export class HudManager {
   private guideTipPill = document.getElementById('guide-tip-pill')!;
   private compassHeading = document.getElementById('compass-heading')!;
   private compassTarget = document.getElementById('compass-target')!;
+  private timeWeatherEl = document.getElementById('hud-time-weather')!;
   private waveTag = document.getElementById('hud-wave-tag')!;
   private scoreEl = document.getElementById('hud-score')!;
   private levelEl = document.getElementById('hud-level')!;
@@ -334,6 +374,10 @@ export class HudManager {
       this.openSettingsModal(this.lastSave.settings);
     });
 
+    document.getElementById('hud-btn-map')!.addEventListener('click', () => {
+      this.cb.onUiClick();
+      this.cb.onOpenWorldMap();
+    });
     document.getElementById('hud-btn-worlds')!.addEventListener('click', () => {
       this.cb.onUiClick();
       this.openWorldsModal();
@@ -442,9 +486,12 @@ export class HudManager {
           | 'biome'
           | 'undo'
           | 'toggle_play'
-          | 'publish';
+          | 'publish'
+          | 'story_editor';
         if (act === 'publish') {
           this.openPublishRealmModal();
+        } else if (act === 'story_editor') {
+          this.openRealmZeroStoryEditor();
         } else {
           this.cb.onRealmZeroAction(act);
         }
@@ -819,8 +866,202 @@ export class HudManager {
     this.gatewayCard.classList.add('hidden');
   }
 
+  public openWorldMapModal(
+    activeWorld: WorldId,
+    playerPos: { x: number; z: number },
+    timeLabel: string,
+    phaseName: string,
+    weather: WeatherStateId,
+    activeEncounter: ActiveWorldEncounter | null
+  ): void {
+    const isDim = activeWorld !== 'haven' && activeWorld !== 'multiverse_hub' && activeWorld !== 'realm_zero';
+    const dimId = (isDim ? activeWorld : 'impact') as PlayableDimensionId;
+    const regions = OPEN_WORLD_REGIONS[dimId] ?? [];
+    const factions = WORLD_FACTIONS[dimId] ?? [];
+    const quests = getQuestsForWorld(dimId);
+    const toPct = (v: number) => Math.max(4, Math.min(96, ((v + 160) / 320) * 100));
+
+    this.modalContent.innerHTML = `
+      <div class="modal-header">
+        <h2 class="modal-title">OPEN-WORLD TACTICAL MAP — ${escapeHtml(dimId.toUpperCase())} (${timeLabel} ${phaseName} • ${weather.toUpperCase()})</h2>
+        <button id="m-close" class="btn btn-small" type="button">CLOSE [M]</button>
+      </div>
+      <div style="display:grid; grid-template-columns:minmax(260px, 1.15fr) minmax(240px, 1fr); gap:12px; align-items:start;">
+        <div>
+          <div style="position:relative; width:100%; aspect-ratio:1/1; background:radial-gradient(circle at center, rgba(22,38,58,0.95), rgba(8,14,24,0.98)); border:1px solid var(--border-cyan); overflow:hidden;">
+            <div style="position:absolute; inset:0; background-image:linear-gradient(rgba(45,226,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(45,226,255,0.08) 1px, transparent 1px); background-size:20% 20%;"></div>
+            ${regions
+              .map((r) => {
+                const disc = this.lastSave.discoveredRegions.includes(r.id) || r.category === 'citadel';
+                const left = toPct(r.x);
+                const top = toPct(r.z);
+                return `
+                  <button class="map-pin-btn" data-rx="${r.x}" data-rz="${r.z}" data-rname="${escapeHtml(r.name)}" title="Fast Travel to ${escapeHtml(r.name)}" type="button"
+                    style="position:absolute; left:${left}%; top:${top}%; transform:translate(-50%,-50%); background:rgba(8,14,24,0.92); border:1px solid ${r.accent}; color:#fff; padding:4px 7px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; box-shadow:0 0 10px ${r.accent}55;">
+                    <span style="color:${r.accent};">${disc ? '★' : '◎'}</span> ${escapeHtml(r.name.split(' ').slice(0, 2).join(' '))}
+                  </button>`;
+              })
+              .join('')}
+            ${
+              activeEncounter && isDim
+                ? `<div style="position:absolute; left:${toPct(activeEncounter.pos.x)}%; top:${toPct(activeEncounter.pos.z)}%; transform:translate(-50%,-50%); background:rgba(255,138,43,0.9); color:#050910; padding:3px 6px; font-size:9px; font-weight:800; border:1px solid #fff;">! EVENT</div>`
+                : ''
+            }
+            ${
+              isDim
+                ? `<div style="position:absolute; left:${toPct(playerPos.x)}%; top:${toPct(playerPos.z)}%; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:50%; background:#32f59b; border:2px solid #fff; box-shadow:0 0 10px #32f59b;" title="Your Position"></div>`
+                : ''
+            }
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:11px; color:var(--muted);">Click any landmark pin to Fast Travel (${this.lastSave.discoveredRegions.length}/40 regions discovered)</span>
+            <button id="map-rest-btn" class="btn btn-small btn-amber" type="button">REST &amp; ADVANCE TIME (+6h)</button>
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:9px;">
+          <div style="font-size:11px; letter-spacing:0.14em; color:var(--amber);">LOCAL FACTIONS &amp; STANDING</div>
+          ${factions
+            .map((f) => {
+              const rep = this.lastSave.factionStanding[f.id] ?? 0;
+              const status = rep >= 60 ? 'ALLIED' : rep >= 25 ? 'TRUSTED' : 'NEUTRAL';
+              return `
+                <div style="background:rgba(14,22,36,0.92); border:1px solid ${f.accent}66; padding:8px 10px;">
+                  <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; color:${f.accent};">
+                    <span>${escapeHtml(f.name)} (${escapeHtml(f.leader)})</span>
+                    <span>${status} (${rep})</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escapeHtml(f.perkSummary)}</div>
+                </div>`;
+            })
+            .join('')}
+          <div style="font-size:11px; letter-spacing:0.14em; color:var(--cyan); margin-top:4px;">DIMENSION STORYLINES &amp; QUESTS (${quests.length})</div>
+          ${quests
+            .map((q) => {
+              const done = this.lastSave.completedQuests.includes(q.id);
+              const step = getActiveStepForQuest(q, this.lastSave.completedQuests, this.lastSave.questStepProgress);
+              return `
+                <div style="background:rgba(12,20,34,0.92); border:1px solid ${done ? 'var(--green)' : 'rgba(255,255,255,0.12)'}; padding:8px 10px;">
+                  <div style="display:flex; justify-content:space-between; gap:6px; font-size:12px; font-weight:700; color:${done ? 'var(--green)' : '#eef6ff'};">
+                    <span>${done ? '✓ ' : '▸ '}${escapeHtml(q.title)}</span>
+                    <span class="world-tag ${done ? 'tag-clear' : 'tag-live'}">${escapeHtml(q.category.replace('_', ' '))}</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); margin-top:2px;">${done ? 'Completed — ' + escapeHtml(q.summary) : step ? 'Next: ' + escapeHtml(step.title) : escapeHtml(q.summary)}</div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+    this.showModal();
+    document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    document.getElementById('map-rest-btn')!.addEventListener('click', () => {
+      this.cb.onAdvanceWorldTime(6);
+      this.closeModal();
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.map-pin-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const x = Number(btn.dataset.rx);
+        const z = Number(btn.dataset.rz);
+        const rname = btn.dataset.rname || 'Region';
+        this.closeModal();
+        this.cb.onFastTravelRegion(dimId, x, z, rname);
+      });
+    });
+  }
+
+  public openRealmZeroStoryEditor(): void {
+    const bp = this.cb.getRealmZeroBlueprint();
+    const st: RealmZeroStoryConfig = bp.story ?? {
+      title: bp.name,
+      briefing: 'Explore this custom Fracture world.',
+      npcName: 'ARCHIVIST SOLIS',
+      npcDialogue: ['Welcome to my custom world!', 'Complete the objective to claim victory.'],
+      objectiveKind: 'relays',
+      terrainStyle: 'hills',
+      timeOfDay: 'cycle',
+      weather: 'clear',
+      privacy: 'public',
+    };
+    this.modalContent.innerHTML = `
+      <div class="modal-header">
+        <h2 class="modal-title">REALM ZERO — WORLD STORY, TERRAIN &amp; RULES EDITOR</h2>
+        <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;">
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <label style="font-size:11px; color:var(--cyan);">CUSTOM STORY TITLE</label>
+          <input id="rzs-title" class="field-input" maxlength="48" value="${escapeHtml(st.title)}" />
+          <label style="font-size:11px; color:var(--cyan);">MISSION BRIEFING</label>
+          <textarea id="rzs-brief" class="field-input" rows="2">${escapeHtml(st.briefing)}</textarea>
+          <label style="font-size:11px; color:var(--cyan);">STORY NPC NAME</label>
+          <input id="rzs-npc" class="field-input" maxlength="28" value="${escapeHtml(st.npcName)}" />
+          <label style="font-size:11px; color:var(--cyan);">NPC DIALOGUE (ONE LINE PER BEAT)</label>
+          <textarea id="rzs-dlg" class="field-input" rows="3">${escapeHtml(st.npcDialogue.join('\n'))}</textarea>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <label style="font-size:11px; color:var(--amber);">TERRAIN LANDSCAPE STYLE</label>
+          <select id="rzs-terrain" class="field-input">
+            ${(['flat', 'hills', 'canyon', 'archipelago'] as RealmZeroTerrainStyle[])
+              .map((t) => `<option value="${t}" ${st.terrainStyle === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
+              .join('')}
+          </select>
+          <label style="font-size:11px; color:var(--amber);">TIME OF DAY</label>
+          <select id="rzs-time" class="field-input">
+            ${(['cycle', 'dawn', 'day', 'dusk', 'night'] as const)
+              .map((t) => `<option value="${t}" ${st.timeOfDay === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
+              .join('')}
+          </select>
+          <label style="font-size:11px; color:var(--amber);">WEATHER CONDITION</label>
+          <select id="rzs-weather" class="field-input">
+            ${(['clear', 'overcast', 'squall', 'storm'] as WeatherStateId[])
+              .map((w) => `<option value="${w}" ${st.weather === w ? 'selected' : ''}>${w.toUpperCase()}</option>`)
+              .join('')}
+          </select>
+          <label style="font-size:11px; color:var(--amber);">WIN OBJECTIVE RULE</label>
+          <select id="rzs-obj" class="field-input">
+            <option value="relays" ${st.objectiveKind === 'relays' ? 'selected' : ''}>STABILIZE ALL RELAYS</option>
+            <option value="boss" ${st.objectiveKind === 'boss' ? 'selected' : ''}>DEFEAT CUSTOM BOSS</option>
+            <option value="survive_and_talk" ${st.objectiveKind === 'survive_and_talk' ? 'selected' : ''}>SPEAK TO STORY NPC &amp; SURVIVE</option>
+          </select>
+          <label style="font-size:11px; color:var(--amber);">SHARING PRIVACY</label>
+          <select id="rzs-priv" class="field-input">
+            ${(['public', 'friends', 'private'] as RealmZeroPrivacy[])
+              .map((p) => `<option value="${p}" ${st.privacy === p ? 'selected' : ''}>${p.toUpperCase()}</option>`)
+              .join('')}
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button id="rzs-save" class="btn btn-small btn-green" type="button">APPLY TO WORLD</button>
+      </div>
+    `;
+    this.showModal();
+    document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    document.getElementById('rzs-save')!.addEventListener('click', () => {
+      const dlgRaw = (document.getElementById('rzs-dlg') as HTMLTextAreaElement).value
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      this.cb.onUpdateRealmZeroStory({
+        title: (document.getElementById('rzs-title') as HTMLInputElement).value.trim() || bp.name,
+        briefing: (document.getElementById('rzs-brief') as HTMLTextAreaElement).value.trim() || 'Explore this custom world.',
+        npcName: (document.getElementById('rzs-npc') as HTMLInputElement).value.trim() || 'WORLD GUIDE',
+        npcDialogue: dlgRaw.length > 0 ? dlgRaw : ['Welcome to my custom world!'],
+        terrainStyle: (document.getElementById('rzs-terrain') as HTMLSelectElement).value as RealmZeroTerrainStyle,
+        timeOfDay: (document.getElementById('rzs-time') as HTMLSelectElement).value as RealmZeroStoryConfig['timeOfDay'],
+        weather: (document.getElementById('rzs-weather') as HTMLSelectElement).value as WeatherStateId,
+        objectiveKind: (document.getElementById('rzs-obj') as HTMLSelectElement).value as RealmZeroStoryConfig['objectiveKind'],
+        privacy: (document.getElementById('rzs-priv') as HTMLSelectElement).value as RealmZeroPrivacy,
+      });
+      this.closeModal();
+      this.showAlert('CUSTOM WORLD STORY, TERRAIN & RULES UPDATED!', 2.6);
+    });
+  }
+
   public openCodexModal(): void {
     const disc = new Set(this.lastSave.discoveredLore);
+    const totalQuests = OPEN_WORLD_QUESTS.length;
+    const doneQuests = this.lastSave.completedQuests.length;
     const revLabels: Record<Revelation, string> = {
       cause: 'I. The Cause of Day Zero',
       worlds: 'II. Why the Eight Worlds Exist',
@@ -835,8 +1076,24 @@ export class HudManager {
 
     this.modalContent.innerHTML = `
       <div class="modal-header">
-        <h2 class="modal-title">AFTERZERO CODEX — LORE (${disc.size}/${LORE_LOGS.length}) &amp; SIDE CONTRACTS</h2>
+        <h2 class="modal-title">OPEN-WORLD QUEST JOURNAL (${doneQuests}/${totalQuests}) &amp; LORE CODEX (${disc.size}/${LORE_LOGS.length})</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
+      </div>
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">REGIONAL STORYLINES &amp; FACTION QUESTS (24 UNIQUE ARCS ACROSS 8 DIMENSIONS)</div>
+      <div class="world-grid">
+        ${OPEN_WORLD_QUESTS.map((q) => {
+          const done = this.lastSave.completedQuests.includes(q.id);
+          const step = getActiveStepForQuest(q, this.lastSave.completedQuests, this.lastSave.questStepProgress);
+          return `
+            <div class="world-card" style="padding:9px; border-color:${done ? 'var(--green)' : 'rgba(255,255,255,0.14)'};">
+              <div class="world-card-top">
+                <span style="font-weight:700; font-size:12px; color:${done ? 'var(--green)' : 'var(--cyan)'};">${done ? '✓ ' : ''}${escapeHtml(q.title)}</span>
+                <span class="world-tag ${done ? 'tag-clear' : 'tag-live'}">${escapeHtml(q.worldId.toUpperCase())}</span>
+              </div>
+              <div style="font-size:10px; color:var(--amber);">Giver: ${escapeHtml(q.giver)} • +${q.rewardShards} Shards, +${q.rewardScrap} Scrap</div>
+              <p class="world-desc">${done ? escapeHtml(q.summary) : step ? 'Objective: ' + escapeHtml(step.title) : escapeHtml(q.summary)}</p>
+            </div>`;
+        }).join('')}
       </div>
       <div style="background:rgba(14,24,40,0.92); border:1px solid var(--border-cyan); padding:11px 13px;">
         <div style="font-size:11px; letter-spacing:0.15em; color:var(--cyan); margin-bottom:6px;">THE FIVE FRACTURE MYSTERIES</div>
@@ -1320,6 +1577,35 @@ export class HudManager {
         }).join('')}
       </div>
 
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--amber);">A2. ARMOR TIERS &amp; COMBAT FIGHTING STYLES</div>
+      <div class="world-grid">
+        ${ARMOR_TIERS.map((at) => {
+          const owned = save.unlockedArmorTiers.includes(at.id);
+          const equipped = (save.customization.armorTier ?? 'recon_jacket') === at.id;
+          return `
+            <div class="world-card" style="padding:10px; border-color:${equipped ? 'var(--cyan)' : 'rgba(255,255,255,0.12)'};">
+              <div class="world-card-top">
+                <span style="font-weight:700; font-size:13px; color:${equipped ? 'var(--cyan)' : 'var(--text)'};">${escapeHtml(at.name)}</span>
+                <span class="world-tag ${equipped ? 'tag-clear' : 'tag-live'}">${owned ? (equipped ? 'EQUIPPED' : 'OWNED') : `${at.scrapCost} SCRAP`}</span>
+              </div>
+              <p class="world-desc">${escapeHtml(at.description)}</p>
+              <button class="btn btn-small ${equipped ? '' : 'btn-amber'} armor-btn" data-aid="${at.id}" ${equipped ? 'disabled style="opacity:0.6;"' : ''} type="button">
+                ${equipped ? 'ACTIVE ARMOR' : owned ? 'EQUIP ARMOR' : `FORGE (${at.scrapCost} SCRAP / ${at.shardCost} SHARDS)`}
+              </button>
+            </div>`;
+        }).join('')}
+      </div>
+      <div class="path-grid">
+        ${FIGHTING_STYLES.map((fs) => {
+          const active = (save.customization.fightingStyle ?? 'balanced') === fs.id;
+          return `
+            <div class="path-card style-card ${active ? 'active' : ''}" data-style="${fs.id}">
+              <div style="font-weight:700; color:var(--amber); font-size:13px;">${escapeHtml(fs.name)}</div>
+              <div style="font-size:11px; color:var(--muted);">${escapeHtml(fs.description)}</div>
+            </div>`;
+        }).join('')}
+      </div>
+
       <div style="font-size:12px; letter-spacing:0.14em; color:var(--green);">B. FIELD SURVIVAL CRAFTING (CURE SERUM &amp; SUPPRESSORS)</div>
       <div class="world-grid">
         ${CRAFT_RECIPES.map((rec) => {
@@ -1411,7 +1697,7 @@ export class HudManager {
         ).join('')}
       </div>
 
-      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">4. EXO-SUIT &amp; CALLSIGN CUSTOMIZATION</div>
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">4. EXO-SUIT, APPEARANCE &amp; PERSONAL QUARTERS CUSTOMIZATION</div>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input id="cust-callsign" class="field-input" maxlength="16" value="${escapeHtml(save.customization.callsign)}" />
         <button id="cust-save-name" class="btn btn-small btn-primary" type="button">SET CALLSIGN</button>
@@ -1422,6 +1708,24 @@ export class HudManager {
             return `<button class="btn btn-small suit-btn" data-suit="${cid}" style="border-color:${sc.accent}; ${active ? `background:${sc.accent}33;` : ''}" type="button">${sc.name}</button>`;
           })
           .join('')}
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+        <span style="font-size:11px; color:var(--muted);">QUARTERS THEME:</span>
+        ${HOME_THEMES.map((ht) => {
+          const active = (save.customization.homeTheme ?? 'haven_steel') === ht.id;
+          return `<button class="btn btn-small home-theme-btn" data-ht="${ht.id}" style="border-color:${ht.accent}; ${active ? `background:${ht.accent}33;` : ''}" type="button">${escapeHtml(ht.name)}</button>`;
+        }).join('')}
+      </div>
+      <div style="font-size:11px; color:var(--amber);">PERSONAL QUARTERS TROPHY DISPLAY (${save.completedWorlds.length}/8 DIMENSIONAL RELICS UNLOCKED)</div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:6px;">
+        ${HOME_TROPHIES.map((tr) => {
+          const unlocked = save.completedWorlds.includes(tr.worldId) || save.unlockedTrophies.includes(tr.id);
+          return `
+            <div style="padding:7px 9px; background:rgba(14,22,36,0.86); border:1px solid ${unlocked ? tr.color : 'rgba(255,255,255,0.08)'}; opacity:${unlocked ? 1 : 0.45};">
+              <div style="font-size:11px; font-weight:700; color:${unlocked ? tr.color : 'var(--muted)'};">${unlocked ? '★ ' : '○ '}${escapeHtml(tr.name)}</div>
+              <div style="font-size:10px; color:var(--muted);">${unlocked ? escapeHtml(tr.description) : 'Stabilize ' + tr.worldId.toUpperCase() + ' to unlock'}</div>
+            </div>`;
+        }).join('')}
       </div>
 
       <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">5. ACHIEVEMENTS (${save.achievements.length} / ${ACHIEVEMENTS_CATALOG.length})</div>
@@ -1486,6 +1790,28 @@ export class HudManager {
       const val = (document.getElementById('cust-callsign') as HTMLInputElement).value;
       this.cb.onUpdateCustomization({ callsign: val });
       this.openCharacterModal(this.lastSave);
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.armor-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onUnlockOrEquipArmor(btn.dataset.aid as ArmorTierId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.2);
+        else this.showAlert('ARMOR LOADOUT UPDATED!', 1.8);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
+    this.modalContent.querySelectorAll<HTMLElement>('.style-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.cb.onSelectFightingStyle(card.dataset.style as FightingStyleId);
+        this.showAlert('FIGHTING STYLE UPDATED!', 1.6);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.home-theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onSelectHomeTheme(btn.dataset.ht as HomeThemeId);
+        this.showAlert('PERSONAL QUARTERS THEME APPLIED!', 1.8);
+        this.openCharacterModal(this.lastSave);
+      });
     });
     this.modalContent.querySelectorAll<HTMLButtonElement>('.suit-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1909,6 +2235,7 @@ export class HudManager {
     mpCount: number;
     mpMatch: MultiplayerMatchState | null;
     districtLabel?: string;
+    timeWeatherLabel?: string;
   }): void {
     if (this.alertTimer > 0) {
       this.alertTimer -= data.dt;
@@ -2030,6 +2357,9 @@ export class HudManager {
 
     this.compassHeading.textContent = data.compassDir;
     this.compassTarget.textContent = data.compassTargetText;
+    if (data.timeWeatherLabel) {
+      this.timeWeatherEl.textContent = data.timeWeatherLabel;
+    }
     this.scoreEl.textContent = String(Math.floor(data.score));
 
     // Multiplayer status pill + live match HUD banner

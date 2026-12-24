@@ -146,6 +146,36 @@ const creatorWorlds: RealmZeroBlueprint[] = [
   },
 ];
 
+const CREATOR_WORLDS_FILE = path.resolve(process.cwd(), 'data', 'creator_worlds.json');
+
+function loadPersistedCreatorWorlds(): void {
+  try {
+    if (!fs.existsSync(CREATOR_WORLDS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(CREATOR_WORLDS_FILE, 'utf8'));
+    if (!Array.isArray(raw)) return;
+    for (const entry of raw) {
+      const valid = validateRealmZeroBlueprint(entry);
+      if (valid && !creatorWorlds.some((w) => w.id === valid.id)) {
+        creatorWorlds.push(valid);
+      }
+    }
+  } catch {
+    // ignore corrupt/missing file
+  }
+}
+
+function persistCreatorWorlds(): void {
+  try {
+    const dir = path.dirname(CREATOR_WORLDS_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(CREATOR_WORLDS_FILE, JSON.stringify(creatorWorlds.slice(0, 60), null, 2), 'utf8');
+  } catch {
+    // ignore disk errors in read-only hosts
+  }
+}
+
+loadPersistedCreatorWorlds();
+
 function clampNum(v: unknown, fallback: number, min: number, max: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
@@ -567,7 +597,8 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/creator-worlds', (_req, res) => {
-    res.json({ worlds: creatorWorlds });
+    const visible = creatorWorlds.filter((w) => w.story?.privacy !== 'private');
+    res.json({ worlds: visible });
   });
 
   app.post('/api/creator-worlds', (req, res) => {
@@ -581,8 +612,9 @@ async function startServer(): Promise<void> {
       creatorWorlds[existingIdx] = validated;
     } else {
       creatorWorlds.unshift(validated);
-      if (creatorWorlds.length > 50) creatorWorlds.pop();
+      if (creatorWorlds.length > 60) creatorWorlds.pop();
     }
+    persistCreatorWorlds();
     res.status(201).json({ world: validated });
   });
 

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import type { LoadedAssets } from '../core/assets.js';
 import { SUIT_COLORS } from '../core/data.js';
+import { ARMOR_TIERS, FIGHTING_STYLES } from '../world/openWorldData.js';
 import { computeInfectionStage } from '../core/rules.js';
 import { buildHumanRig, type HumanRigHandles } from './humanRig.js';
 import type {
   ArchitectBlock,
+  ArmorTierId,
   EvolutionPath,
+  FightingStyleId,
   InfectionStage,
   ObstacleBox,
   SuitColorId,
@@ -79,9 +82,20 @@ export class PlayerController {
   public parryWindowTimer = 0;
   public parryFlashTimer = 0;
 
-  // Wall Climb / Mantle state
+  // Wall Climb / Mantle, Fracture Glider & Zipline Traversal state
   public climbing = false;
   private climbCooldown = 0;
+  public gliding = false;
+  public ziplining = false;
+  private zipStart = new THREE.Vector3();
+  private zipEnd = new THREE.Vector3();
+  private zipProgress = 0;
+  private zipDuration = 1;
+
+  // Armor Tier & Fighting Style Loadout
+  public armorTier: ArmorTierId = 'recon_jacket';
+  public fightingStyle: FightingStyleId = 'balanced';
+  private gliderWings: THREE.Group;
 
   // Ranged Weapon Heat & Recoil
   public weaponHeat = 0;
@@ -226,6 +240,27 @@ export class PlayerController {
     this.carbineMesh.position.set(0.04, 0.02, -0.07);
     this.carbineMesh.rotation.set(0.35, 0.0, 0.65);
     this.rig.backMount.add(this.carbineMesh);
+
+    // Fracture Glider Aero-Wings (unfolds cleanly when holding Space airborne!)
+    this.gliderWings = new THREE.Group();
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0x36c8e8,
+      emissive: 0x2de2ff,
+      emissiveIntensity: 0.72,
+      transparent: true,
+      opacity: 0.56,
+      side: THREE.DoubleSide,
+      roughness: 0.2,
+    });
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.04, 0.62), wingMat);
+    wingL.position.set(-0.92, 0.18, -0.18);
+    wingL.rotation.set(0.12, 0.22, 0.14);
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.04, 0.62), wingMat);
+    wingR.position.set(0.92, 0.18, -0.18);
+    wingR.rotation.set(0.12, -0.22, -0.14);
+    this.gliderWings.add(wingL, wingR);
+    this.gliderWings.visible = false;
+    this.rig.backMount.add(this.gliderWings);
 
     // Energy Shield sphere VFX (only visible when Energy Shield ability is active)
     const shieldMat = new THREE.MeshStandardMaterial({
@@ -491,6 +526,37 @@ export class PlayerController {
     ).normalize();
   }
 
+  public setEquipment(armorTier: ArmorTierId, fightingStyle: FightingStyleId, path: EvolutionPath): void {
+    this.armorTier = armorTier;
+    this.fightingStyle = fightingStyle;
+    const armorDef = ARMOR_TIERS.find((a) => a.id === armorTier) ?? ARMOR_TIERS[0];
+    this.applyPathStats(path);
+    this.maxHp += armorDef.maxHpBonus;
+    this.hp = Math.min(this.maxHp, this.hp);
+  }
+
+  public getArmorDamageReduction(): number {
+    const armorDef = ARMOR_TIERS.find((a) => a.id === this.armorTier);
+    return armorDef?.damageReduction ?? 0;
+  }
+
+  public getFightingStyleDef() {
+    return FIGHTING_STYLES.find((f) => f.id === this.fightingStyle) ?? FIGHTING_STYLES[0];
+  }
+
+  public startZipline(start: THREE.Vector3, end: THREE.Vector3): void {
+    this.ziplining = true;
+    this.gliding = false;
+    this.grounded = false;
+    this.zipStart.set(start.x, start.y + 4.4, start.z);
+    this.zipEnd.set(end.x, end.y + 2.6, end.z);
+    this.zipProgress = 0;
+    const dist = Math.max(8, this.zipStart.distanceTo(this.zipEnd));
+    this.zipDuration = Math.max(0.65, dist / 28);
+    this.facingYaw = Math.atan2(end.x - start.x, end.z - start.z);
+    this.invulnTimer = Math.max(this.invulnTimer, this.zipDuration + 0.35);
+  }
+
   public getDamageMultiplier(path: EvolutionPath): number {
     let mult = 1.0;
     if (path === 'symbiote') mult += 0.25;
@@ -500,6 +566,8 @@ export class PlayerController {
     if (stage === 2) mult += 0.15;
     else if (stage === 3) mult += 0.38;
     else if (stage === 4) mult += 0.72;
+    const style = this.getFightingStyleDef();
+    mult *= 1 + style.critBonus * 0.4;
     return mult;
   }
 
@@ -863,13 +931,30 @@ export class PlayerController {
       (path === 'fractured' ? 11.5 : 8.5) * (this.surgeTimer > 0 ? 2.4 : 1.0) * stage1Regen;
     this.energy = Math.min(100, this.energy + energyRegen * dt);
 
+    if (this.ziplining) {
+      this.zipProgress += dt / this.zipDuration;
+      this.gliding = false;
+      this.gliderWings.visible = false;
+      if (this.zipProgress >= 1) {
+        this.ziplining = false;
+        this.pos.copy(this.zipEnd);
+        this.vel.set(Math.sin(this.facingYaw) * 8, 2.5, Math.cos(this.facingYaw) * 8);
+      } else {
+        this.pos.lerpVectors(this.zipStart, this.zipEnd, this.zipProgress);
+        this.vel.set(0, 0, 0);
+      }
+      this.syncTransform();
+      return;
+    }
+
+    const armorDef = ARMOR_TIERS.find((a) => a.id === this.armorTier) ?? ARMOR_TIERS[0];
     const isMoving = Math.abs(input.moveX) > 0.05 || Math.abs(input.moveZ) > 0.05;
     const canSprint = !this.blocking && input.sprint && isMoving && this.stamina > 4;
     this.isSprinting = canSprint;
     if (canSprint) {
       this.stamina = Math.max(0, this.stamina - 20 * dt);
     } else if (!this.blocking && this.dodgeTimer <= 0) {
-      const stamRegen = this.surgeTimer > 0 ? 38 : 22;
+      const stamRegen = (this.surgeTimer > 0 ? 38 : 22) * (1 + armorDef.staminaRegenBonus);
       this.stamina = Math.min(100, this.stamina + stamRegen * dt);
     }
 
@@ -966,11 +1051,22 @@ export class PlayerController {
       onJump();
     }
 
-    // Gravity
-    const effGrav = 26 * gravityScale * (this.lowGravTimer > 0 ? 0.52 : 1.0);
-    this.vel.y -= effGrav * dt;
-    if (gravityScale < 0 && this.pos.y > 14) {
-      this.vel.y = Math.min(this.vel.y, 0.5);
+    // Gravity & Fracture Glider (Hold Jump while descending airborne to glide across valleys!)
+    const wantsGlide = !this.grounded && input.jump && this.vel.y < -0.6 && this.stamina > 3 && gravityScale > 0;
+    this.gliding = wantsGlide;
+    this.gliderWings.visible = wantsGlide;
+    if (wantsGlide) {
+      this.stamina = Math.max(0, this.stamina - 6.5 * dt);
+      this.vel.y = THREE.MathUtils.lerp(this.vel.y, -2.5, Math.min(1, dt * 8));
+      const fwdG = this.getForwardDirection();
+      this.vel.x = THREE.MathUtils.lerp(this.vel.x, fwdG.x * 13.5, Math.min(1, dt * 3.5));
+      this.vel.z = THREE.MathUtils.lerp(this.vel.z, fwdG.z * 13.5, Math.min(1, dt * 3.5));
+    } else {
+      const effGrav = 26 * gravityScale * (this.lowGravTimer > 0 ? 0.52 : 1.0);
+      this.vel.y -= effGrav * dt;
+      if (gravityScale < 0 && this.pos.y > 14) {
+        this.vel.y = Math.min(this.vel.y, 0.5);
+      }
     }
 
     // Integrate position
