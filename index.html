@@ -447,17 +447,16 @@
       line-height: 1.3;
     }
 
-    /* Non-Blocking Live Radio Comms Bar */
+    /* Non-Blocking Live Radio Comms Bar — docked cleanly top-right below score pill */
     #comms-bar {
       position: fixed;
-      top: 108px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(560px, 86vw);
+      top: 92px;
+      right: 16px;
+      width: min(390px, 44vw);
       background: rgba(7, 13, 22, 0.92);
       border: 1px solid rgba(45, 226, 255, 0.38);
       border-left: 3px solid var(--cyan);
-      padding: 8px 14px;
+      padding: 8px 13px;
       z-index: 23;
       pointer-events: none;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
@@ -476,13 +475,13 @@
       line-height: 1.4;
     }
 
-    /* Contextual Single-Step Onboarding Guide Pill */
+    /* Contextual Single-Step Onboarding Guide Pill — cleanly centered in open lower-mid viewport */
     #guide-tip-pill {
       position: fixed;
-      top: 70%;
+      top: 60%;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(10, 18, 28, 0.9);
+      background: rgba(10, 18, 28, 0.92);
       border: 1px solid rgba(255, 210, 76, 0.52);
       padding: 6px 14px;
       font-size: 11px;
@@ -492,7 +491,7 @@
       z-index: 22;
       pointer-events: none;
       text-align: center;
-      max-width: 82vw;
+      max-width: min(440px, 72vw);
     }
 
     /* Compass + Boss Bar + Combo Banner */
