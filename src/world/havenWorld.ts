@@ -4,6 +4,13 @@ import {
   createVolumetricLightMaterial,
   type ArchitecturalMaterials,
 } from '../core/pbrMaterials.js';
+import {
+  createPlanarWaterReflector,
+  createRealisticFireCluster,
+  createVolumetricFogLayer,
+  type PlanarWaterHandle,
+  type RealisticFireHandle,
+} from '../core/advancedShaders.js';
 import { buildHumanRig } from '../entities/humanRig.js';
 import type { SpatialAmbienceSource } from '../audio/sound.js';
 import type { ArchitectBlock, ObstacleBox, PhysicsDebris, WorldId } from '../types.js';
@@ -78,6 +85,7 @@ export interface HavenWorldContext {
   getGroundY(x: number, z: number): number;
   getDistrictName(x: number, y: number, z: number): string;
   setCompletedWorlds(count: number): void;
+  setReflectionsEnabled(enabled: boolean): void;
   flashTrainingDummy(): void;
   update(
     dt: number,
@@ -1229,6 +1237,46 @@ export function createHavenWorld(
     { x: 20, z: 28, radius: 20, kind: 'market' },
   ];
 
+  // Technique G: Real Camera-Reactive Planar Reflection Cooling Basin ringing the Fracture Core!
+  const corePoolReflector: PlanarWaterHandle = createPlanarWaterReflector(
+    new THREE.RingGeometry(10.0, 13.4, 40),
+    {
+      waterTint: 0x8cc2dc,
+      deepColor: 0x162432,
+      reflectivity: 0.72,
+      waveStrength: 0.012,
+      waveScale: 0.42,
+      textureSize: 512,
+      opacity: 0.9,
+    }
+  );
+  corePoolReflector.mesh.position.y = 0.045;
+  group.add(corePoolReflector.mesh);
+
+  // Technique K: Realistic Procedural Fire inside Rook's Induction Forge Hearth!
+  const forgeFire: RealisticFireHandle = createRealisticFireCluster({
+    scale: 0.72,
+    withLight: true,
+    lightDistance: 16,
+  });
+  forgeFire.group.position.set(16.4, 0.7, 18.7);
+  group.add(forgeFire.group);
+
+  // Technique J: Grounded Volumetric Horizon Dust / Golden-Hour Haze Banks around Last Haven perimeter
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.35;
+    const fogBank = createVolumetricFogLayer({
+      color: 0x9ab0c2,
+      opacity: 0.16,
+      width: 56,
+      height: 16,
+      speed: 0.022,
+    });
+    fogBank.position.set(Math.cos(a) * 74, 7.5, Math.sin(a) * 74);
+    fogBank.lookAt(0, 7.5, 0);
+    group.add(fogBank);
+  }
+
   let completedCount = 0;
 
   return {
@@ -1283,6 +1331,9 @@ export function createHavenWorld(
       const maraFallen = count >= 7;
       maraNpc.visible = !maraFallen;
       maraMemorial.visible = maraFallen;
+    },
+    setReflectionsEnabled(enabled: boolean) {
+      corePoolReflector.setEnabled(enabled);
     },
     flashTrainingDummy() {
       dummyFlashTimer = 0.24;
@@ -1433,6 +1484,9 @@ export function createHavenWorld(
         d.mesh.position.set(nx, ny, nz);
         d.mesh.lookAt(Math.cos(a + 0.2) * d.radius, ny, Math.sin(a + 0.2) * d.radius);
       }
+
+      corePoolReflector.update(elapsed);
+      forgeFire.update(elapsed);
     },
   };
 }

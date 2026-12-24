@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enhancePbrMaterial } from '../core/advancedShaders.js';
 
 export interface HumanRigOptions {
   /** Base coat / tactical jacket color */
@@ -164,58 +165,98 @@ export function buildHumanRig(opts: HumanRigOptions): HumanRigHandles {
   const root = new THREE.Group();
   root.name = 'RealisticHumanRig';
 
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: opts.skinColor ?? 0xc89a7b,
-    normalMap: tex.skinNormal,
-    normalScale: new THREE.Vector2(0.18, 0.18),
-    roughness: 0.62,
-    metalness: 0.02,
-  });
+  // Technique F (Subsurface Scattering) + Technique I (Restrained Fresnel Rim) on human skin!
+  const skinMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.skinColor ?? 0xc89a7b,
+      normalMap: tex.skinNormal,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughness: 0.58,
+      metalness: 0.02,
+    }),
+    {
+      subsurface: { color: '#cf5a3c', strength: 0.38, power: 2.5, wrap: 0.5 },
+      fresnel: { strength: 0.16, power: 3.8 },
+    }
+  );
 
-  const hairMat = new THREE.MeshStandardMaterial({
-    color: opts.hairColor ?? 0x1e1916,
-    roughness: 0.78,
-    metalness: 0.06,
-  });
+  const hairMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.hairColor ?? 0x1e1916,
+      roughness: 0.72,
+      metalness: 0.08,
+    }),
+    {
+      fresnel: { strength: 0.18, power: 3.6 },
+    }
+  );
 
-  const jacketMat = new THREE.MeshStandardMaterial({
-    color: opts.jacketColor,
-    normalMap: tex.fabricNormal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: tex.fabricRough,
-    roughness: 0.84,
-    metalness: 0.08,
-  });
+  const jacketMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.jacketColor,
+      normalMap: tex.fabricNormal,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: tex.fabricRough,
+      roughness: 0.82,
+      metalness: 0.08,
+    }),
+    {
+      fresnel: { strength: 0.2, power: 3.8 },
+    }
+  );
 
-  const armorMat = new THREE.MeshStandardMaterial({
-    color: opts.armorColor,
-    roughness: 0.46,
-    metalness: 0.52,
-  });
+  const armorMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.armorColor,
+      normalMap: tex.leatherNormal,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughness: 0.36,
+      metalness: 0.64,
+    }),
+    {
+      fresnel: { strength: 0.28, power: 3.4 },
+    }
+  );
 
-  const pantsMat = new THREE.MeshStandardMaterial({
-    color: opts.pantsColor,
-    normalMap: tex.fabricNormal,
-    normalScale: new THREE.Vector2(0.38, 0.38),
-    roughness: 0.88,
-    metalness: 0.04,
-  });
+  const pantsMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.pantsColor,
+      normalMap: tex.fabricNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.88,
+      metalness: 0.04,
+    }),
+    {
+      fresnel: { strength: 0.14, power: 4.2 },
+    }
+  );
 
-  const leatherMat = new THREE.MeshStandardMaterial({
-    color: opts.leatherColor ?? 0x2a211b,
-    normalMap: tex.leatherNormal,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.64,
-    metalness: 0.12,
-  });
+  const leatherMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.leatherColor ?? 0x2a211b,
+      normalMap: tex.leatherNormal,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughness: 0.56,
+      metalness: 0.16,
+    }),
+    {
+      fresnel: { strength: 0.18, power: 3.6 },
+    }
+  );
 
-  const scarfMat = new THREE.MeshStandardMaterial({
-    color: opts.scarfColor ?? 0x3a3734,
-    normalMap: tex.fabricNormal,
-    normalScale: new THREE.Vector2(0.4, 0.4),
-    roughness: 0.9,
-    metalness: 0.02,
-  });
+  const scarfMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: opts.scarfColor ?? 0x3a3734,
+      normalMap: tex.fabricNormal,
+      normalScale: new THREE.Vector2(0.44, 0.44),
+      roughness: 0.9,
+      metalness: 0.02,
+    }),
+    {
+      subsurface: { color: '#9c7862', strength: 0.26, power: 2.2, wrap: 0.45 },
+      fresnel: { strength: 0.16, power: 3.5 },
+    }
+  );
 
   const metalBuckleMat = new THREE.MeshStandardMaterial({
     color: 0x626b74,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
@@ -26,6 +27,7 @@ import {
   type ArchitecturalMaterials,
   type AtmosphericSkyDome,
 } from './core/pbrMaterials.js';
+import { SHARED_SHADER_UNIFORMS } from './core/advancedShaders.js';
 import { CinematicPass, type GradeWorldKey } from './core/cinematicPass.js';
 import { warmupShaders } from './core/shaderWarmup.js';
 import {
@@ -143,9 +145,11 @@ class AfterzeroGame {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private composer: EffectComposer | null = null;
+  private gtaoPass: GTAOPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private cinematicPass: CinematicPass | null = null;
   private smaaPass: SMAAPass | null = null;
+  private currentSunDir = new THREE.Vector3(0.48, 0.56, 0.67).normalize();
 
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
@@ -255,8 +259,9 @@ class AfterzeroGame {
     );
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    // Technique L: ACES Filmic Tone Mapping for natural skin tones, deep shadows & HDR highlights
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -305,11 +310,36 @@ class AfterzeroGame {
     if (!this.isSoftwareGl) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+      // Technique D: Real Screen-Space Ground Truth Ambient Occlusion (GTAO) on High/Ultra
+      this.gtaoPass = new GTAOPass(this.scene, this.camera, window.innerWidth, window.innerHeight);
+      this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+      this.gtaoPass.blendIntensity = 0.64;
+      this.gtaoPass.updateGtaoMaterial({
+        radius: 0.44,
+        distanceExponent: 1.35,
+        thickness: 1.0,
+        scale: 1.0,
+        samples: 12,
+        distanceFallOff: 1.0,
+      });
+      this.gtaoPass.updatePdMaterial({
+        lumaPhi: 10,
+        depthPhi: 2,
+        normalPhi: 3,
+        radius: 4,
+        radiusExponent: 1,
+        rings: 2,
+        samples: 12,
+      });
+      this.composer.addPass(this.gtaoPass);
+
+      // Technique K: Selective High-Threshold Emissive Bloom (only real fire, lava & Fracture energy bloom)
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.07,
-        0.2,
-        1.38
+        0.09,
+        0.22,
+        1.25
       );
       this.composer.addPass(this.bloomPass);
       this.cinematicPass = new CinematicPass();
@@ -614,6 +644,7 @@ class AfterzeroGame {
     this.enemies = new EnemyManager(this.assets);
     this.remotePlayers = new RemotePlayerManager(this.assets);
     this.havenWorld = createHavenWorld(this.assets, this.archMats);
+    this.havenWorld.setReflectionsEnabled(!this.isSoftwareGl && this.save.settings.graphicsQuality !== 'low');
     this.havenWorld.setCompletedWorlds(this.save.completedWorlds.length);
     this.syncHavenLoreDiscovered();
 
@@ -871,8 +902,12 @@ class AfterzeroGame {
           this.sunLight.shadow.map = null;
         }
       }
+      if (this.gtaoPass) {
+        this.gtaoPass.enabled = s.graphicsQuality === 'high' || s.graphicsQuality === 'ultra';
+        this.gtaoPass.blendIntensity = s.graphicsQuality === 'ultra' ? 0.72 : 0.6;
+      }
       if (this.bloomPass) {
-        this.bloomPass.strength = s.bloomEnabled && s.graphicsQuality !== 'low' ? 0.07 : 0.0;
+        this.bloomPass.strength = s.bloomEnabled && s.graphicsQuality !== 'low' ? 0.09 : 0.0;
       }
       if (this.cinematicPass) {
         this.cinematicPass.setEnabled(s.graphicsQuality !== 'low');
@@ -880,6 +915,9 @@ class AfterzeroGame {
       if (this.smaaPass) {
         this.smaaPass.enabled = s.graphicsQuality === 'high' || s.graphicsQuality === 'ultra';
       }
+      const allowReflect = !this.isSoftwareGl && s.graphicsQuality !== 'low';
+      this.havenWorld?.setReflectionsEnabled(allowReflect);
+      this.dimensionWorld?.setReflectionsEnabled(allowReflect);
     }
   }
 
@@ -1183,6 +1221,7 @@ class AfterzeroGame {
     this.rimLight.color.setHex(0x6cb8e8);
     this.vfx.setWeather('none');
     this.cinematicPass?.setProfile(this.screen === 'title' ? 'title' : 'haven', 1.2);
+    this.syncSharedAtmosphereUniforms([0.48, 0.34, -0.81], 0xffe4bc, '#5c7288', 0.0042, 0.075, 0.34, 0, 0x9ec8e8);
   }
 
   private applyMultiverseHubAtmosphere(): void {
@@ -1209,6 +1248,7 @@ class AfterzeroGame {
     this.rimLight.color.setHex(0x4fc3ff);
     this.vfx.setWeather('cosmic');
     this.cinematicPass?.setProfile('multiverse_hub', 1.2);
+    this.syncSharedAtmosphereUniforms([0, 0.55, -0.83], 0xd0e8ff, '#0c182c', 0.005, 0.06, 0.42, 0, 0x6cb8e8);
   }
 
   private applyDimensionAtmosphere(atmo: WorldAtmosphereConfig, gradeKey: GradeWorldKey): void {
@@ -1223,6 +1263,46 @@ class AfterzeroGame {
     this.rimLight.color.setHex(atmo.rimColor);
     this.vfx.setWeather(atmo.weather);
     this.cinematicPass?.setProfile(gradeKey, 1.2);
+    const isUnderwater = gradeKey === 'drowning';
+    const volStrength =
+      gradeKey === 'whiteout'
+        ? 0.62
+        : gradeKey === 'drowning'
+          ? 0.65
+          : gradeKey === 'inferno' || gradeKey === 'warfront'
+            ? 0.52
+            : 0.42;
+    this.syncSharedAtmosphereUniforms(
+      atmo.sky.sunDir ?? [0.45, 0.55, -0.7],
+      atmo.sunColor,
+      atmo.fogColor,
+      atmo.fogDensity,
+      isUnderwater ? 0.04 : 0.085,
+      volStrength,
+      isUnderwater ? 1.0 : 0.0,
+      atmo.rimColor
+    );
+  }
+
+  private syncSharedAtmosphereUniforms(
+    sunDir: [number, number, number],
+    sunHex: number,
+    fogColor: string,
+    fogDensity: number,
+    heightFalloff: number,
+    volStrength: number,
+    causticsIntensity: number,
+    rimHex: number
+  ): void {
+    this.currentSunDir.set(sunDir[0], Math.max(0.32, sunDir[1]), sunDir[2]).normalize();
+    SHARED_SHADER_UNIFORMS.uSunDir.value.copy(this.currentSunDir);
+    SHARED_SHADER_UNIFORMS.uSunColor.value.setHex(sunHex);
+    SHARED_SHADER_UNIFORMS.uFogColor.value.set(fogColor);
+    SHARED_SHADER_UNIFORMS.uFogDensity.value = fogDensity;
+    SHARED_SHADER_UNIFORMS.uFogHeightFalloff.value = heightFalloff;
+    SHARED_SHADER_UNIFORMS.uVolFogStrength.value = volStrength;
+    SHARED_SHADER_UNIFORMS.uCausticsIntensity.value = causticsIntensity;
+    SHARED_SHADER_UNIFORMS.uRimColor.value.setHex(rimHex);
   }
 
   private initiatePortalTransit(target: WorldId, focusPos?: THREE.Vector3): void {
@@ -1383,6 +1463,7 @@ class AfterzeroGame {
     this.havenWorld.group.visible = false;
     this.multiverseHub.group.visible = false;
     this.dimensionWorld = createDimensionWorld(dimId, this.assets, this.archMats);
+    this.dimensionWorld.setReflectionsEnabled(!this.isSoftwareGl && this.save.settings.graphicsQuality !== 'low');
     this.scene.add(this.dimensionWorld.group);
 
     // Sync already-discovered lore terminals for this world
@@ -2853,6 +2934,7 @@ class AfterzeroGame {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
     if (this.composer) this.composer.setSize(w, h);
+    if (this.gtaoPass) this.gtaoPass.setSize(w, h);
     if (this.bloomPass) this.bloomPass.setSize(Math.floor(w * 0.5), Math.floor(h * 0.5));
     if (this.cinematicPass) this.cinematicPass.setSize(w, h);
   }
@@ -2927,6 +3009,7 @@ class AfterzeroGame {
 
   private stepSimulation(dt: number): void {
     this.elapsed += dt;
+    SHARED_SHADER_UNIFORMS.uTime.value = this.elapsed;
     this.sound.update(dt);
     this.sky.update(this.elapsed);
 
@@ -3901,8 +3984,16 @@ class AfterzeroGame {
       this.hud.setGatewayInspection(null);
     }
 
-    this.sunLight.position.set(this.player.pos.x + 36, 52, this.player.pos.z + 26);
-    this.sunLight.target.position.copy(this.player.pos);
+    // Technique E: Texel-snapped Soft Directional Shadow alignment (eliminates shadow swimming while moving!)
+    const shadowTexel = (46 * 2) / Math.max(512, this.sunLight.shadow.mapSize.x);
+    const snapX = Math.round(this.player.pos.x / shadowTexel) * shadowTexel;
+    const snapZ = Math.round(this.player.pos.z / shadowTexel) * shadowTexel;
+    this.sunLight.target.position.set(snapX, this.player.pos.y, snapZ);
+    this.sunLight.position.set(
+      snapX + this.currentSunDir.x * 74,
+      this.player.pos.y + Math.max(38, this.currentSunDir.y * 78),
+      snapZ + this.currentSunDir.z * 74
+    );
     this.sunLight.target.updateMatrixWorld();
 
     this.updateCamera(dt, obstacles, boxObstacles, getGroundY);

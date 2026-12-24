@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { LoadedAssets } from './assets.js';
 import type { PlayableDimensionId } from '../types.js';
+import { enhancePbrMaterial } from './advancedShaders.js';
 
 export interface DerivedPbrMaps {
   normalMap: THREE.DataTexture;
   roughnessMap: THREE.DataTexture;
+  aoMap: THREE.DataTexture;
 }
 
 export interface ArchitecturalMaterials {
@@ -76,6 +78,7 @@ function buildMapsFromCanvas(
   const ctx = canvas.getContext('2d');
   const normalData = new Uint8Array(w * h * 4);
   const roughData = new Uint8Array(w * h * 4);
+  const aoData = new Uint8Array(w * h * 4);
 
   if (!ctx) {
     for (let i = 0; i < w * h; i++) {
@@ -88,6 +91,10 @@ function buildMapsFromCanvas(
       roughData[i * 4 + 1] = rv;
       roughData[i * 4 + 2] = rv;
       roughData[i * 4 + 3] = 255;
+      aoData[i * 4] = 235;
+      aoData[i * 4 + 1] = 235;
+      aoData[i * 4 + 2] = 235;
+      aoData[i * 4 + 3] = 255;
     }
   } else {
     const src = ctx.getImageData(0, 0, w, h).data;
@@ -101,9 +108,13 @@ function buildMapsFromCanvas(
     for (let y = 0; y < h; y++) {
       const ym = (y - 1 + h) % h;
       const yp = (y + 1) % h;
+      const ym2 = (y - 2 + h) % h;
+      const yp2 = (y + 2) % h;
       for (let x = 0; x < w; x++) {
         const xm = (x - 1 + w) % w;
         const xp = (x + 1) % w;
+        const xm2 = (x - 2 + w) % w;
+        const xp2 = (x + 2) % w;
 
         const tl = lum[ym * w + xm];
         const tc = lum[ym * w + x];
@@ -126,7 +137,7 @@ function buildMapsFromCanvas(
         normalData[o + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
         normalData[o + 3] = 255;
 
-        // Recessed cracks/grime are rougher; raised edges catch crisp specular reflections
+        // Physically calibrated roughness: crevices/corrosion stay rough; raised edges catch crisp specular
         const rough = THREE.MathUtils.clamp(
           maxRoughness - mc * (maxRoughness - minRoughness),
           0.08,
@@ -137,6 +148,18 @@ function buildMapsFromCanvas(
         roughData[o + 1] = rv;
         roughData[o + 2] = rv;
         roughData[o + 3] = 255;
+
+        // Cavity Ambient Occlusion: darken cracks & mortar seams depressed below surrounding neighborhood
+        const ringAvg =
+          (tl + tc + tr + ml + mr + bl + bc + br + lum[ym2 * w + x] + lum[yp2 * w + x] + lum[y * w + xm2] + lum[y * w + xp2]) /
+          12;
+        const cavity = Math.max(0, ringAvg - mc);
+        const aoVal = THREE.MathUtils.clamp(1.0 - cavity * 2.15 - (1.0 - mc) * 0.14, 0.36, 1.0);
+        const av = Math.round(aoVal * 255);
+        aoData[o] = av;
+        aoData[o + 1] = av;
+        aoData[o + 2] = av;
+        aoData[o + 3] = 255;
       }
     }
   }
@@ -155,7 +178,14 @@ function buildMapsFromCanvas(
   roughnessMap.anisotropy = 4;
   roughnessMap.needsUpdate = true;
 
-  return { normalMap, roughnessMap };
+  const aoMap = new THREE.DataTexture(aoData, w, h, THREE.RGBAFormat);
+  aoMap.wrapS = THREE.RepeatWrapping;
+  aoMap.wrapT = THREE.RepeatWrapping;
+  aoMap.repeat.set(repeatX, repeatY);
+  aoMap.anisotropy = 4;
+  aoMap.needsUpdate = true;
+
+  return { normalMap, roughnessMap, aoMap };
 }
 
 /** Derives tangent-space normal & roughness maps directly from an existing loaded PNG texture. */
@@ -224,7 +254,7 @@ function makeProceduralPbrSet(
   map.repeat.set(repeatX, repeatY);
   map.anisotropy = 4;
 
-  const { normalMap, roughnessMap } = buildMapsFromCanvas(
+  const { normalMap, roughnessMap, aoMap } = buildMapsFromCanvas(
     canvas,
     repeatX,
     repeatY,
@@ -240,12 +270,21 @@ function makeProceduralPbrSet(
     normalMap,
     normalScale: new THREE.Vector2(ns, ns),
     roughnessMap,
+    aoMap,
+    aoMapIntensity: 0.72,
     roughness: opts.roughness,
     metalness: opts.metalness,
     side: opts.side ?? THREE.FrontSide,
   });
 
-  return { material, disposables: [map, normalMap, roughnessMap, material] };
+  // Apply anti-tiling macro noise, restrained Fresnel, and volumetric height fog
+  enhancePbrMaterial(material, {
+    macroNoise: { scale: 0.048, albedoStrength: 0.14, roughnessStrength: 0.14 },
+    fresnel: { strength: opts.metalness > 0.45 ? 0.2 : 0.1, power: 4.2 },
+    volumetricFog: true,
+  });
+
+  return { material, disposables: [map, normalMap, roughnessMap, aoMap, material] };
 }
 
 /**
@@ -529,8 +568,14 @@ export function createArchitecturalMaterials(assets: LoadedAssets): Architectura
         { seed, roughness: 0.92, metalness: 0.0, normalStrength: 1.5, side: THREE.DoubleSide }
       )
     );
-  const marketCanopyA = makeTarp('#8a4932', 108);
-  const marketCanopyB = makeTarp('#3f5954', 109);
+  const marketCanopyA = enhancePbrMaterial(makeTarp('#8a4932', 108), {
+    subsurface: { color: '#d8764a', strength: 0.42, power: 2.2, wrap: 0.55 },
+    volumetricFog: true,
+  });
+  const marketCanopyB = enhancePbrMaterial(makeTarp('#3f5954', 109), {
+    subsurface: { color: '#6ea89c', strength: 0.38, power: 2.2, wrap: 0.55 },
+    volumetricFog: true,
+  });
 
   // 9. Rough-Sawn Timber Supply Crates
   const woodCrate = track(
@@ -592,52 +637,82 @@ export function createArchitecturalMaterials(assets: LoadedAssets): Architectura
     minRoughness: 0.26,
     maxRoughness: 0.76,
   });
-  const havenFloorPbr = new THREE.MeshStandardMaterial({
-    map: assets.textures.havenFloor,
-    normalMap: havenFloorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughnessMap: havenFloorMaps.roughnessMap,
-    roughness: 0.65,
-    metalness: 0.42,
-  });
+  const havenFloorPbr = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      map: assets.textures.havenFloor,
+      normalMap: havenFloorMaps.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: havenFloorMaps.roughnessMap,
+      aoMap: havenFloorMaps.aoMap,
+      aoMapIntensity: 0.72,
+      roughness: 0.62,
+      metalness: 0.44,
+    }),
+    {
+      macroNoise: { scale: 0.04, albedoStrength: 0.14, roughnessStrength: 0.16 },
+      fresnel: { strength: 0.14, power: 4.2 },
+      volumetricFog: true,
+    }
+  );
 
   const facadeMaps = deriveNormalAndRoughnessMaps(assets.textures.buildingFacade, {
     normalStrength: 2.6,
     minRoughness: 0.36,
     maxRoughness: 0.92,
   });
-  const facadePbr = new THREE.MeshStandardMaterial({
-    map: assets.textures.buildingFacade,
-    normalMap: facadeMaps.normalMap,
-    normalScale: new THREE.Vector2(1.05, 1.05),
-    roughnessMap: facadeMaps.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.35,
-  });
+  const facadePbr = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      map: assets.textures.buildingFacade,
+      normalMap: facadeMaps.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: facadeMaps.roughnessMap,
+      aoMap: facadeMaps.aoMap,
+      aoMapIntensity: 0.75,
+      roughness: 0.78,
+      metalness: 0.32,
+    }),
+    {
+      macroNoise: { scale: 0.045, albedoStrength: 0.16, roughnessStrength: 0.12 },
+      fresnel: { strength: 0.1, power: 4.5 },
+      caustics: true,
+      volumetricFog: true,
+    }
+  );
 
   const impactMaps = deriveNormalAndRoughnessMaps(assets.textures.impactGround, {
     normalStrength: 2.8,
     minRoughness: 0.42,
     maxRoughness: 0.96,
   });
-  const impactGroundPbr = new THREE.MeshStandardMaterial({
-    map: assets.textures.impactGround,
-    normalMap: impactMaps.normalMap,
-    normalScale: new THREE.Vector2(1.1, 1.1),
-    roughnessMap: impactMaps.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.14,
-  });
+  const impactGroundPbr = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      map: assets.textures.impactGround,
+      normalMap: impactMaps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: impactMaps.roughnessMap,
+      aoMap: impactMaps.aoMap,
+      aoMapIntensity: 0.74,
+      roughness: 0.88,
+      metalness: 0.14,
+    }),
+    {
+      macroNoise: { scale: 0.036, albedoStrength: 0.2, roughnessStrength: 0.16 },
+      volumetricFog: true,
+    }
+  );
 
   disposables.push(
     havenFloorMaps.normalMap,
     havenFloorMaps.roughnessMap,
+    havenFloorMaps.aoMap,
     havenFloorPbr,
     facadeMaps.normalMap,
     facadeMaps.roughnessMap,
+    facadeMaps.aoMap,
     facadePbr,
     impactMaps.normalMap,
     impactMaps.roughnessMap,
+    impactMaps.aoMap,
     impactGroundPbr
   );
 
@@ -680,24 +755,31 @@ export function createBiomeTerrainMaterial(
 ): { material: THREE.MeshStandardMaterial; disposables: Array<{ dispose: () => void }> } {
   if (worldId === 'impact') {
     const maps = deriveNormalAndRoughnessMaps(assets.textures.impactGround, {
-      normalStrength: 3.0,
-      minRoughness: 0.48,
+      normalStrength: 3.1,
+      minRoughness: 0.46,
       maxRoughness: 0.96,
     });
     const mat = new THREE.MeshStandardMaterial({
       map: assets.textures.impactGround,
       normalMap: maps.normalMap,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughnessMap: maps.roughnessMap,
+      aoMap: maps.aoMap,
+      aoMapIntensity: 0.75,
       roughness: 0.88,
       metalness: 0.14,
       vertexColors: true,
     });
-    return { material: mat, disposables: [maps.normalMap, maps.roughnessMap, mat] };
+    enhancePbrMaterial(mat, {
+      macroNoise: { scale: 0.032, albedoStrength: 0.22, roughnessStrength: 0.18 },
+      fresnel: { strength: 0.08, power: 4.5 },
+      volumetricFog: true,
+    });
+    return { material: mat, disposables: [maps.normalMap, maps.roughnessMap, maps.aoMap, mat] };
   }
 
   const repeat = 20;
-  return makeProceduralPbrSet(
+  const built = makeProceduralPbrSet(
     256,
     repeat,
     repeat,
@@ -868,14 +950,31 @@ export function createBiomeTerrainMaterial(
     },
     {
       seed: 200 + worldId.length * 17,
-      roughness: worldId === 'whiteout' ? 0.45 : worldId === 'singularity' ? 0.38 : 0.86,
-      metalness: worldId === 'singularity' ? 0.48 : worldId === 'drowning' ? 0.22 : 0.1,
-      normalStrength: worldId === 'whiteout' ? 1.8 : 2.6,
-      minRoughness: worldId === 'whiteout' ? 0.22 : 0.4,
-      maxRoughness: 0.95,
-      normalScale: 1.05,
+      roughness: worldId === 'whiteout' ? 0.42 : worldId === 'singularity' ? 0.36 : 0.86,
+      metalness: worldId === 'singularity' ? 0.5 : worldId === 'drowning' ? 0.22 : 0.1,
+      normalStrength: worldId === 'whiteout' ? 1.9 : 2.8,
+      minRoughness: worldId === 'whiteout' ? 0.18 : 0.38,
+      maxRoughness: 0.96,
+      normalScale: 1.1,
     }
   );
+  // Enable 3D world-space projected sunlight caustics on Drowning seabed & subtle SSS on Whiteout snow!
+  if (worldId === 'drowning') {
+    enhancePbrMaterial(built.material, {
+      macroNoise: { scale: 0.036, albedoStrength: 0.18, roughnessStrength: 0.15 },
+      caustics: true,
+      fresnel: { strength: 0.12, power: 4.0 },
+      volumetricFog: true,
+    });
+  } else if (worldId === 'whiteout') {
+    enhancePbrMaterial(built.material, {
+      macroNoise: { scale: 0.03, albedoStrength: 0.14, roughnessStrength: 0.2 },
+      subsurface: { color: '#78bce8', strength: 0.24, power: 3.0, wrap: 0.45 },
+      fresnel: { strength: 0.14, power: 4.2 },
+      volumetricFog: true,
+    });
+  }
+  return built;
 }
 
 /**

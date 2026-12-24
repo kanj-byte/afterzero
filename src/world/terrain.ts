@@ -61,9 +61,29 @@ function gameplayFlatMask(x: number, z: number): number {
   return mask;
 }
 
+function ridgedFbm(x: number, z: number, octaves = 5): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    const n = 1 - Math.abs(valueNoise(x * freq, z * freq) * 2 - 1);
+    sum += n * n * amp;
+    freq *= 2.08;
+    amp *= 0.48;
+  }
+  return sum;
+}
+
+function warpedFbm(x: number, z: number, octaves = 4): number {
+  const wx = fbm(x + 3.7, z - 2.1, 2) * 1.4;
+  const wz = fbm(x - 5.2, z + 4.3, 2) * 1.4;
+  return fbm(x + wx, z + wz, octaves);
+}
+
 /**
  * Deterministic 3D terrain elevation function for every playable apocalyptic world.
- * Guarantees smooth, believable ground topology while keeping relays, pads, and boss zones cleanly playable.
+ * Uses multi-octave domain-warped & ridged procedural noise (Technique A) for natural dunes,
+ * eroded craters, rock shelves, trenches, and ridges while keeping gameplay zones cleanly playable.
  */
 export function sampleWorldTerrainHeight(worldId: PlayableDimensionId, x: number, z: number): number {
   const r = Math.hypot(x, z);
@@ -72,52 +92,52 @@ export function sampleWorldTerrainHeight(worldId: PlayableDimensionId, x: number
 
   switch (worldId) {
     case 'impact': {
-      // Shattered bowl-shaped Ground Zero crater + radial blast ridges + outer rubble escarpment
-      const craterRing = Math.exp(-Math.pow((r - 22) / 9, 2)) * 2.15;
-      const blastNoise = fbm(x * 0.045, z * 0.045, 3) * 1.9;
-      return (craterRing + blastNoise) * padMask + outerRim * 7.5;
+      // Shattered crater lip + domain-warped rubble ridges + micro erosion gullies
+      const craterRing = Math.exp(-Math.pow((r - 22) / 9, 2)) * 2.25;
+      const blastNoise = warpedFbm(x * 0.042, z * 0.042, 4) * 2.1;
+      const microRock = (ridgedFbm(x * 0.11, z * 0.11, 3) - 0.5) * 0.48;
+      return (craterRing + blastNoise + microRock) * padMask + outerRim * 8.2;
     }
     case 'whiteout': {
-      // Wind-carved diagonal snowdrifts & glacial canyon walls on the perimeter
-      const drifts = Math.sin(x * 0.08 + z * 0.05) * 1.1 + fbm(x * 0.035, z * 0.035, 3) * 2.6;
-      return Math.max(-0.4, drifts) * padMask + outerRim * 11.0;
+      // Wind-carved directional snow dunes & sharp glacial canyon ridges
+      const windAxis = x * 0.075 + z * 0.048;
+      const dunes = Math.sin(windAxis + fbm(x * 0.03, z * 0.03, 2) * 2.4) * 1.25;
+      const drifts = warpedFbm(x * 0.032, z * 0.032, 4) * 2.7;
+      return Math.max(-0.4, dunes + drifts) * padMask + outerRim * 11.5;
     }
     case 'inferno': {
-      // Raised rugged volcanic basalt shelves separated by recessed lava fissure channels
-      const ridge = Math.abs(fbm(x * 0.05, z * 0.05, 3)) * 3.1;
+      // Jagged ridged basalt crags separated by deeply eroded lava fissure canyons
+      const ridge = ridgedFbm(x * 0.048, z * 0.048, 5) * 3.6;
       const lavaChannel = Math.min(Math.abs(x - z), Math.abs(x + z));
-      const cut = smoothstep(2.2, 7.5, lavaChannel);
-      return (ridge * cut - (1 - cut) * 0.45) * padMask + outerRim * 10.0;
+      const cut = smoothstep(2.2, 7.8, lavaChannel);
+      return (ridge * cut - (1 - cut) * 0.55) * padMask + outerRim * 10.5;
     }
     case 'drowning': {
-      // Undulating submerged seabed canyon shelves & deep oceanic ripples
-      const waves = Math.sin(x * 0.06) * Math.cos(z * 0.06) * 1.15 + fbm(x * 0.04, z * 0.04, 3) * 2.1;
-      return waves * padMask + outerRim * 9.0;
+      // Eroded seabed sand-wave ripples & submerged canyon shelves
+      const sandWaves = Math.sin(x * 0.09 + fbm(x * 0.05, z * 0.05, 2) * 1.8) * 0.65;
+      const shelves = warpedFbm(x * 0.038, z * 0.038, 4) * 2.3;
+      return (sandWaves + shelves) * padMask + outerRim * 9.5;
     }
     case 'voidfall': {
-      // Quantized fractured tectonic terraces suspended over spatial chasms
-      const raw = fbm(x * 0.045, z * 0.045, 2) * 3.0;
+      const raw = warpedFbm(x * 0.045, z * 0.045, 3) * 3.2;
       const stepped = Math.round(raw * 1.4) / 1.4;
-      return stepped * padMask + outerRim * 5.0;
+      return stepped * padMask + outerRim * 5.2;
     }
     case 'extinction': {
-      // Rolling root-heaved jungle hills & organic hollows
-      const mounds = fbm(x * 0.038 + 4.1, z * 0.038 - 2.3, 3) * 2.8;
-      const roots = Math.sin(r * 0.25 + Math.atan2(z, x) * 3) * 0.45;
-      return (mounds + roots) * padMask + outerRim * 8.5;
+      const mounds = warpedFbm(x * 0.036 + 4.1, z * 0.036 - 2.3, 4) * 3.0;
+      const roots = ridgedFbm(x * 0.085, z * 0.085, 3) * 0.72;
+      return (mounds + roots) * padMask + outerRim * 8.8;
     }
     case 'warfront': {
-      // Dug military trench lines, shell craters, and defensive blast berms
-      const trench = Math.exp(-Math.pow((Math.abs(z + 8) - 16) / 3.2, 2)) * -0.95;
-      const berm = Math.exp(-Math.pow((Math.abs(z + 8) - 21) / 3.0, 2)) * 1.35;
-      const craters = fbm(x * 0.06, z * 0.06, 3) * 1.2;
-      return (trench + berm + craters) * padMask + outerRim * 6.5;
+      const trench = Math.exp(-Math.pow((Math.abs(z + 8) - 16) / 3.2, 2)) * -1.05;
+      const berm = Math.exp(-Math.pow((Math.abs(z + 8) - 21) / 3.0, 2)) * 1.45;
+      const craters = warpedFbm(x * 0.06, z * 0.06, 4) * 1.35;
+      return (trench + berm + craters) * padMask + outerRim * 6.8;
     }
     case 'singularity': {
-      // Disciplined stepped brutalist megastructure plinths & recessed data trenches
       const radialTier = Math.floor(smoothstep(16, 62, r) * 3) * 0.85;
-      const gridStep = (Math.abs(Math.sin(x * 0.09)) * Math.abs(Math.sin(z * 0.09)) > 0.72 ? 0.55 : 0);
-      return (radialTier + gridStep) * padMask + outerRim * 7.0;
+      const gridStep = Math.abs(Math.sin(x * 0.09)) * Math.abs(Math.sin(z * 0.09)) > 0.72 ? 0.55 : 0;
+      return (radialTier + gridStep) * padMask + outerRim * 7.2;
     }
   }
 }
@@ -183,15 +203,24 @@ export function buildSculptedTerrainMesh(
     const y = sampleWorldTerrainHeight(worldId, x, z);
     pos.setY(i, y);
 
-    // Subtle crevice darkening (baked AO) + ridge highlight
+    // Technique D: Curvature-based Cavity Ambient Occlusion (compare vertex elevation vs neighbors)
+    const step = 2.6;
+    const avgN =
+      (sampleWorldTerrainHeight(worldId, x + step, z) +
+        sampleWorldTerrainHeight(worldId, x - step, z) +
+        sampleWorldTerrainHeight(worldId, x, z + step) +
+        sampleWorldTerrainHeight(worldId, x, z - step)) *
+      0.25;
+    const concavity = Math.max(0, avgN - y);
+    const cavityAo = THREE.MathUtils.clamp(1.0 - concavity * 0.48, 0.54, 1.0);
+
     const hNorm = THREE.MathUtils.clamp((y + 1.2) / 5.5, 0, 1);
     const micro = 0.92 + fbm(x * 0.14, z * 0.14, 2) * 0.1;
-    tmpCol.copy(lowTint).lerp(highTint, hNorm).multiplyScalar(micro);
+    tmpCol.copy(lowTint).lerp(highTint, hNorm).multiplyScalar(micro * cavityAo);
 
-    // Slight darkening inside the central boss crater basin for grounded depth
     const dist = Math.hypot(x, z);
     if (dist < 13) {
-      tmpCol.multiplyScalar(0.82 + 0.18 * (dist / 13));
+      tmpCol.multiplyScalar(0.84 + 0.16 * (dist / 13));
     }
 
     colors[i * 3] = tmpCol.r;
@@ -200,6 +229,11 @@ export function buildSculptedTerrainMesh(
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // Provide uv2 so Three.js PBR aoMap binds cleanly onto sculpted terrain!
+  const uvAttr = geo.attributes.uv;
+  if (uvAttr) {
+    geo.setAttribute('uv2', uvAttr.clone());
+  }
   geo.computeVertexNormals();
 
   material.vertexColors = true;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cloneModel, type LoadedAssets } from '../core/assets.js';
+import { enhancePbrMaterial } from '../core/advancedShaders.js';
 import type { NetworkEnemySnapshot, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from '../world/havenWorld.js';
 
@@ -320,6 +321,22 @@ export class EnemyManager {
         model.add(crown);
       }
     }
+
+    // Apply organic Symbiote Subsurface Scattering (Technique F) + Fresnel Silhouette Rim (Technique I)
+    // to every enemy/boss mesh for physical depth and combat readability without neon outlines!
+    model.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        obj.material = obj.material.clone();
+        const isOrganic = variant !== 'war_mech' && variant !== 'swarm_drone' && kind !== 'sentinel';
+        enhancePbrMaterial(obj.material, {
+          subsurface: isOrganic
+            ? { color: accent, strength: 0.34, power: 2.8, wrap: 0.4 }
+            : undefined,
+          fresnel: { color: accent, strength: isOrganic ? 0.26 : 0.3, power: 3.4 },
+          volumetricFog: true,
+        });
+      }
+    });
 
     g.add(model);
 

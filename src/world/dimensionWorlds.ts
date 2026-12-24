@@ -6,6 +6,15 @@ import {
   type ArchitecturalMaterials,
   type SkyAtmosphereConfig,
 } from '../core/pbrMaterials.js';
+import {
+  createMoltenLavaMaterial,
+  createPlanarWaterReflector,
+  createRealisticFireCluster,
+  createVolumetricFogLayer,
+  enhancePbrMaterial,
+  type PlanarWaterHandle,
+  type RealisticFireHandle,
+} from '../core/advancedShaders.js';
 import { buildSculptedTerrainMesh, sampleWorldTerrainHeight } from './terrain.js';
 import type { ArchitectBlock, PhysicsDebris, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from './havenWorld.js';
@@ -117,6 +126,7 @@ export interface DimensionWorldContext {
   setStoryBeaconInspected(done: boolean): void;
   setExtractionActive(active: boolean, accentHex?: number): void;
   setCureCratePos(pos: { x: number; z: number } | null): void;
+  setReflectionsEnabled(enabled: boolean): void;
   spawnMeteor(target: THREE.Vector3, radius?: number): void;
   spawnShockwave(pos: THREE.Vector3, color: number, maxRadius: number, duration?: number): void;
   update(
@@ -426,6 +436,9 @@ export function createDimensionWorld(
   const purgeNodes: WorldPurgeNode[] = [];
   const destructibles: WorldDestructibleCrate[] = [];
   const volMaterials: THREE.ShaderMaterial[] = [];
+  const planarReflectors: PlanarWaterHandle[] = [];
+  const fireClusters: RealisticFireHandle[] = [];
+  const lavaMaterials: THREE.ShaderMaterial[] = [];
   const floatingMonoliths: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
 
   const getGroundY = (x: number, z: number): number => sampleWorldTerrainHeight(worldId, x, z);
@@ -521,26 +534,53 @@ export function createDimensionWorld(
     { x: 52, z: 52, w: 14, h: 40, d: 13, tilt: 0.09, rotY: -0.3 },
   ];
 
-  // Biome-specific bespoke materials
-  const iceMat = new THREE.MeshStandardMaterial({
-    color: 0xaeddf5,
-    emissive: 0x1c5478,
-    emissiveIntensity: 0.28,
-    roughness: 0.14,
-    metalness: 0.18,
-  });
-  const basaltMat = new THREE.MeshStandardMaterial({
-    color: 0x26201f,
-    roughness: 0.88,
-    metalness: 0.14,
-  });
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 0.92, metalness: 0.04 });
-  const canopyMat = new THREE.MeshStandardMaterial({
-    color: 0x21593c,
-    emissive: 0x1a8f58,
-    emissiveIntensity: 0.35,
-    roughness: 0.55,
-  });
+  // Biome-specific bespoke materials enhanced with Subsurface Scattering (F), Fresnel (I), Caustics (H) & VolFog (J)!
+  const iceMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0xaeddf5,
+      emissive: 0x164464,
+      emissiveIntensity: 0.18,
+      roughness: 0.12,
+      metalness: 0.16,
+    }),
+    {
+      subsurface: { color: '#78d2ff', strength: 0.5, power: 2.6, wrap: 0.55 },
+      fresnel: { color: '#cceeff', strength: 0.34, power: 3.2 },
+      volumetricFog: true,
+    }
+  );
+  const basaltMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x26201f,
+      roughness: 0.88,
+      metalness: 0.16,
+    }),
+    {
+      macroNoise: { scale: 0.08, albedoStrength: 0.18, roughnessStrength: 0.14 },
+      fresnel: { color: '#ff6c2c', strength: 0.16, power: 4.0 },
+      volumetricFog: true,
+    }
+  );
+  const barkMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 0.92, metalness: 0.04 }),
+    {
+      macroNoise: { scale: 0.12, albedoStrength: 0.2, roughnessStrength: 0.1 },
+      volumetricFog: true,
+    }
+  );
+  const canopyMat = enhancePbrMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x286240,
+      emissive: 0x145836,
+      emissiveIntensity: 0.14,
+      roughness: 0.62,
+    }),
+    {
+      subsurface: { color: '#68e282', strength: 0.58, power: 2.2, wrap: 0.65 },
+      fresnel: { color: '#88f0a4', strength: 0.22, power: 3.6 },
+      volumetricFog: true,
+    }
+  );
   disposables.push(iceMat, basaltMat, barkMat, canopyMat);
 
   for (let idx = 0; idx < structureLayouts.length; idx++) {
@@ -809,21 +849,149 @@ export function createDimensionWorld(
     disposables.push(laserMat, beamGeo);
   }
 
+  // Technique G (Planar Reflections), Technique J (Volumetric Fog Banks), & Technique K (Realistic Fire & Lava)
+  // Tailored uniquely to every single one of the 8 dimensions!
   if (worldId === 'inferno') {
-    const lavaMat = new THREE.MeshStandardMaterial({
-      color: 0xff420e,
-      emissive: 0xff5a14,
-      emissiveIntensity: 1.85,
-      roughness: 0.25,
-    });
+    const lavaMat = createMoltenLavaMaterial();
+    lavaMaterials.push(lavaMat);
     for (let i = 0; i < 4; i++) {
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 44), lavaMat);
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 52), lavaMat);
       strip.rotation.x = -Math.PI / 2;
       strip.rotation.z = (i * Math.PI) / 4;
-      strip.position.y = -0.15;
+      strip.position.y = -0.14;
       group.add(strip);
     }
     disposables.push(lavaMat);
+    // 4 Realistic Roaring Volcanic Fire Vents with blackbody flame shaders & flickering lights
+    for (const [fx, fz, sc] of [
+      [-12, 27, 1.35],
+      [13, 25, 1.2],
+      [-19, -8, 1.45],
+      [18, -10, 1.4],
+    ] as Array<[number, number, number]>) {
+      const f = createRealisticFireCluster({ scale: sc, withLight: true, lightDistance: 22 });
+      f.group.position.set(fx, getGroundY(fx, fz), fz);
+      group.add(f.group);
+      fireClusters.push(f);
+    }
+  } else if (worldId === 'drowning') {
+    // Flooded submerged reflective street water surface responding live to camera & environment!
+    const floodMirror = createPlanarWaterReflector(new THREE.CircleGeometry(38, 40), {
+      waterTint: 0x4ca8c0,
+      deepColor: 0x0b2530,
+      reflectivity: 0.78,
+      waveStrength: 0.026,
+      waveScale: 0.36,
+      textureSize: 512,
+      opacity: 0.86,
+    });
+    floodMirror.mesh.position.set(0, -0.18, 12);
+    group.add(floodMirror.mesh);
+    planarReflectors.push(floodMirror);
+  } else if (worldId === 'whiteout') {
+    // Mirror-polished frozen glacial ice basin reflecting snowy spires & overcast sky
+    const iceLake = createPlanarWaterReflector(new THREE.CircleGeometry(18, 32), {
+      waterTint: 0xbce2f8,
+      deepColor: 0x2f536e,
+      reflectivity: 0.62,
+      waveStrength: 0.004,
+      waveScale: 0.15,
+      textureSize: 512,
+      opacity: 0.88,
+    });
+    iceLake.mesh.position.set(0, -0.05, 15);
+    group.add(iceLake.mesh);
+    planarReflectors.push(iceLake);
+  } else if (worldId === 'impact' || worldId === 'warfront') {
+    // Rain-slicked reflective crater puddles + realistic roaring burning vehicle/wreckage fires!
+    const puddle = createPlanarWaterReflector(new THREE.CircleGeometry(12, 28), {
+      waterTint: worldId === 'impact' ? 0xb49078 : 0x9aa494,
+      deepColor: 0x1c1c20,
+      reflectivity: 0.66,
+      waveStrength: 0.014,
+      waveScale: 0.5,
+      textureSize: 512,
+      opacity: 0.84,
+    });
+    puddle.mesh.position.set(worldId === 'impact' ? -6 : 6, 0.04, 21);
+    group.add(puddle.mesh);
+    planarReflectors.push(puddle);
+
+    const fires: Array<[number, number, number]> =
+      worldId === 'impact'
+        ? [
+            [-7.5, 34, 1.05],
+            [8.8, 29, 0.95],
+            [-13.5, 12, 1.15],
+          ]
+        : [
+            [-13, 22, 1.2],
+            [14, 20, 1.15],
+            [0, -18, 1.3],
+          ];
+    for (const [fx, fz, sc] of fires) {
+      const f = createRealisticFireCluster({ scale: sc, withLight: true, lightDistance: 20 });
+      f.group.position.set(fx, getGroundY(fx, fz) + 0.55, fz);
+      group.add(f.group);
+      fireClusters.push(f);
+    }
+  } else if (worldId === 'extinction') {
+    // Wet mossy swamp mirror basin reflecting overgrown canopy & volumetric spore haze
+    const swampPool = createPlanarWaterReflector(new THREE.CircleGeometry(14, 28), {
+      waterTint: 0x528e68,
+      deepColor: 0x102218,
+      reflectivity: 0.62,
+      waveStrength: 0.018,
+      waveScale: 0.4,
+      textureSize: 512,
+      opacity: 0.86,
+    });
+    swampPool.mesh.position.set(0, -0.06, 16);
+    group.add(swampPool.mesh);
+    planarReflectors.push(swampPool);
+  } else if (worldId === 'voidfall' || worldId === 'singularity') {
+    // Obsidian dark-mirror reflective central floor catching sky landmarks & energy arcs
+    const mirrorDeck = createPlanarWaterReflector(new THREE.CircleGeometry(15, 32), {
+      waterTint: worldId === 'singularity' ? 0x9eb0d0 : 0x9b7ed8,
+      deepColor: 0x0c0e18,
+      reflectivity: 0.58,
+      waveStrength: 0.005,
+      waveScale: 0.2,
+      textureSize: 512,
+      opacity: 0.82,
+    });
+    mirrorDeck.mesh.position.set(0, centerY + 0.04, 0);
+    group.add(mirrorDeck.mesh);
+    planarReflectors.push(mirrorDeck);
+  }
+
+  // Drifting World-Specific Volumetric Fog / Dust / Blizzard / Smoke / Spore Banks (Technique J)
+  const fogBankTint: Record<PlayableDimensionId, { color: number; opacity: number; speed: number }> = {
+    impact: { color: 0xb08a72, opacity: 0.22, speed: 0.035 },
+    whiteout: { color: 0xd8ecfa, opacity: 0.34, speed: 0.075 },
+    inferno: { color: 0x5a3428, opacity: 0.28, speed: 0.045 },
+    drowning: { color: 0x266c80, opacity: 0.26, speed: 0.025 },
+    voidfall: { color: 0x3c2c64, opacity: 0.22, speed: 0.03 },
+    extinction: { color: 0x427c56, opacity: 0.24, speed: 0.03 },
+    warfront: { color: 0x6e6a5e, opacity: 0.26, speed: 0.04 },
+    singularity: { color: 0x28324e, opacity: 0.2, speed: 0.028 },
+  };
+  const fCfg = fogBankTint[worldId];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.25;
+    const bank = createVolumetricFogLayer({
+      color: fCfg.color,
+      opacity: fCfg.opacity,
+      width: 52,
+      height: 15,
+      speed: fCfg.speed,
+    });
+    const bx = Math.cos(a) * 56;
+    const bz = Math.sin(a) * 56;
+    bank.position.set(bx, getGroundY(bx, bz) + 6.5, bz);
+    bank.lookAt(0, 6.5, 0);
+    group.add(bank);
+    disposables.push(bank.geometry, bank.material as THREE.Material);
   }
 
   // =========================================================================
@@ -1501,6 +1669,9 @@ export function createDimensionWorld(
         cureCrateGroup.visible = false;
       }
     },
+    setReflectionsEnabled(enabled: boolean) {
+      for (const r of planarReflectors) r.setEnabled(enabled);
+    },
     spawnMeteor,
     spawnShockwave,
     update(dt, elapsed, timeSlowPos, onMeteorImpact) {
@@ -1508,6 +1679,15 @@ export function createDimensionWorld(
 
       for (const vm of volMaterials) {
         vm.uniforms.uTime.value = elapsed;
+      }
+      for (const pr of planarReflectors) {
+        pr.update(elapsed);
+      }
+      for (const fc of fireClusters) {
+        fc.update(elapsed);
+      }
+      for (const lm of lavaMaterials) {
+        lm.uniforms.uTime.value = elapsed;
       }
       for (const fm of floatingMonoliths) {
         fm.mesh.position.y = fm.baseY + Math.sin(elapsed * 0.9 + fm.phase) * 0.85;
@@ -1605,6 +1785,20 @@ export function createDimensionWorld(
       for (const vm of volMaterials) {
         try {
           vm.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      for (const pr of planarReflectors) {
+        try {
+          pr.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      for (const fc of fireClusters) {
+        try {
+          fc.dispose();
         } catch {
           // ignore
         }
