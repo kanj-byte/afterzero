@@ -404,9 +404,9 @@
 
     .hud-top {
       display: grid;
-      grid-template-columns: minmax(210px, 1fr) minmax(220px, 1.25fr) minmax(190px, 1fr);
+      grid-template-columns: minmax(210px, 1fr) minmax(200px, 1fr) auto;
       align-items: start;
-      gap: 12px;
+      gap: 10px;
     }
 
     .hud-box {
@@ -504,20 +504,21 @@
     }
     .hud-actions-row {
       display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
+      gap: 5px;
+      flex-wrap: nowrap;
       justify-content: flex-end;
     }
     .hud-mini-btn {
       font-family: 'Chakra Petch', sans-serif;
       font-weight: 700;
       font-size: 11px;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       color: var(--text);
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 6px 10px;
-      min-height: 34px;
+      padding: 5px 8px;
+      min-height: 32px;
+      white-space: nowrap;
       cursor: pointer;
     }
     .hud-mini-btn:hover { background: rgba(24, 52, 78, 0.96); }
@@ -575,24 +576,25 @@
 
     #interact-prompt {
       position: fixed;
-      bottom: 136px;
+      top: 63%;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(8, 16, 28, 0.95);
+      background: rgba(8, 16, 28, 0.94);
       border: 1px solid var(--cyan);
-      padding: 9px 18px;
-      font-size: 13px;
+      padding: 8px 16px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.08em;
       color: var(--text);
       z-index: 25;
       pointer-events: auto;
       cursor: pointer;
+      white-space: nowrap;
     }
 
     #relay-progress-wrap {
       position: fixed;
-      bottom: 186px;
+      top: 56%;
       left: 50%;
       transform: translateX(-50%);
       width: 240px;
@@ -821,12 +823,12 @@
 
     .controls-hint {
       position: fixed;
-      right: 16px;
-      bottom: 86px;
-      background: rgba(8, 13, 22, 0.86);
+      left: 16px;
+      bottom: 188px;
+      background: rgba(8, 13, 22, 0.78);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 5px 10px;
-      font-size: 11px;
+      padding: 4px 9px;
+      font-size: 10px;
       color: var(--muted);
       pointer-events: none;
     }
@@ -913,6 +915,66 @@
       background: rgba(6, 10, 18, 0.78);
       border-top: 1px solid rgba(255, 138, 43, 0.45);
       border-bottom: 1px solid rgba(255, 138, 43, 0.45);
+    }
+
+    /* Gateway Inspection Card (Multiverse Hub & Last Haven Gatehouse) */
+    #gateway-inspect-card {
+      position: fixed;
+      right: 26px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: min(336px, 86vw);
+      background: linear-gradient(160deg, rgba(8, 14, 24, 0.92), rgba(5, 9, 16, 0.96));
+      border: 1px solid var(--border-cyan);
+      border-left: 4px solid var(--cyan);
+      padding: 16px 18px;
+      z-index: 22;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+    }
+    .gw-kicker {
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+    .gw-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #fff;
+    }
+    .gw-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: #c2d6ec;
+    }
+    .gw-desc {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+      margin: 2px 0;
+    }
+    .gw-boss {
+      font-size: 11px;
+      color: #ff9c6e;
+      letter-spacing: 0.08em;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .gw-cta {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--green);
     }
 
     /* Side Mission / Tutorial Tracker */
@@ -1137,6 +1199,17 @@
 
       <div id="crosshair" class="hidden"></div>
       <div id="interact-prompt" class="hidden">[E] INTERACT</div>
+      <div id="gateway-inspect-card" class="hidden">
+        <div class="gw-kicker" id="gw-kicker">DIMENSIONAL GATEWAY</div>
+        <div class="gw-title" id="gw-title">WORLD 1: IMPACT</div>
+        <div class="gw-meta">
+          <span id="gw-catastrophe">ORBITAL BOMBARDMENT</span>
+          <span id="gw-status" class="world-tag tag-live">UNSTABLE</span>
+        </div>
+        <p class="gw-desc" id="gw-desc"></p>
+        <div class="gw-boss" id="gw-boss">APEX THREAT: COLOSSAL SYMBIOTE BEHEMOTH</div>
+        <div class="gw-cta" id="gw-cta">[E] INITIATE DIMENSIONAL TRANSIT</div>
+      </div>
       <div id="relay-progress-wrap" class="hidden">
         <div>STABILIZING FRACTURE RELAY...</div>
         <div class="relay-track"><div id="relay-fill"></div></div>

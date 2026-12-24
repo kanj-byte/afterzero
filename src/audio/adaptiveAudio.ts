@@ -17,6 +17,7 @@
 export type AudioWorldKey =
   | 'title'
   | 'haven'
+  | 'multiverse_hub'
   | 'impact'
   | 'whiteout'
   | 'inferno'
@@ -39,7 +40,8 @@ export type StingerKind =
   | 'conversion'
   | 'lore'
   | 'objective'
-  | 'level_up';
+  | 'level_up'
+  | 'portal_transit';
 
 /** Bus provider result. */
 interface AudioBus {
@@ -104,7 +106,12 @@ const WORLDS: Record<AudioWorldKey, WorldProfile> = {
   haven: {
     bpm: 80, root: 41, scale: SCALES.lydian, prog: [0, 1, 4, 3], chordBars: 2,
     drums: 'soft', pad: 'warm', bassWave: 'triangle', arpWave: 'triangle',
-    events: [['chime', 0.1]],
+    events: [['chime', 0.08], ['debris', 0.14], ['subSwell', 0.05]],
+  },
+  multiverse_hub: {
+    bpm: 68, root: 38, scale: SCALES.lydian, prog: [0, 4, 2, 5], chordBars: 2,
+    drums: 'cinematic', pad: 'swell', bassWave: 'sine', arpWave: 'sine',
+    events: [['reverseSwell', 0.16], ['subSwell', 0.12], ['chime', 0.18]],
   },
   impact: {
     bpm: 92, root: 36, scale: SCALES.minor, prog: [0, 5, 2, 6], chordBars: 1,
@@ -330,6 +337,7 @@ export class AdaptiveAudio {
         case 'lore': this.stLore(t); break;
         case 'objective': this.stObjective(t); break;
         case 'level_up': this.stLevelUp(t); break;
+        case 'portal_transit': this.stPortalTransit(t); break;
         default: break;
       }
     } catch { /* never throw */ }
@@ -643,9 +651,20 @@ export class AdaptiveAudio {
         break;
       case 'haven':
         for (const iv of [0, 7, 16]) {
-          this.bedOsc(bed, { type: 'triangle', freq: mtof(r + iv), gain: 0.04, lp: 900, driftRate: rand(0.05, 0.12), driftCents: 6, tremRate: rand(0.05, 0.1), tremDepth: 0.02 });
+          this.bedOsc(bed, { type: 'triangle', freq: mtof(r + iv), gain: 0.036, lp: 860, driftRate: rand(0.05, 0.12), driftCents: 6, tremRate: rand(0.05, 0.1), tremDepth: 0.018 });
         }
-        this.bedNoise(bed, { type: 'highpass', freq: 5000, gain: 0.008, gainLfoRate: 0.1, gainLfoDepth: 0.005 });
+        // Subtle distant settlement generator hum & airy wind through towers
+        this.bedOsc(bed, { type: 'sine', freq: 58, gain: 0.045, tremRate: 0.18, tremDepth: 0.012 });
+        this.bedNoise(bed, { type: 'bandpass', freq: 340, Q: 0.9, gain: 0.025, lfoRate: 0.06, lfoDepth: 110 });
+        this.bedNoise(bed, { type: 'highpass', freq: 4800, gain: 0.006, gainLfoRate: 0.1, gainLfoDepth: 0.004 });
+        break;
+      case 'multiverse_hub':
+        // Monumental dimensional cathedral drone + slow harmonic fifths + gyroscopic shimmer
+        this.bedOsc(bed, { type: 'sine', freq: mtof(r - 12), gain: 0.24, tremRate: 0.08, tremDepth: 0.08 });
+        for (const iv of [0, 7, 14, 19]) {
+          this.bedOsc(bed, { type: 'sine', freq: mtof(r + iv), gain: 0.035, driftRate: rand(0.04, 0.09), driftCents: 9, tremRate: rand(0.07, 0.14), tremDepth: 0.02 });
+        }
+        this.bedNoise(bed, { type: 'bandpass', freq: 620, Q: 2.2, gain: 0.032, lfoRate: 0.05, lfoDepth: 280 });
         break;
       case 'impact':
         this.bedNoise(bed, { type: 'lowpass', freq: 110, Q: 0.5, gain: 0.7, gainLfoRate: 0.13, gainLfoDepth: 0.25, second: true });
@@ -1289,5 +1308,14 @@ export class AdaptiveAudio {
       this.tone({ t: t + i * 0.05 + 0.02, freq: mtof(m + 12), type: 'sine', dur: 0.5, peak: 0.03, dest: d, priority: true });
     });
     this.noise({ t, dur: 0.8, peak: 0.04, attack: 0.2, dest: d, type: 'highpass', freq: 9000, priority: true });
+  }
+
+  private stPortalTransit(t: number): void {
+    const d = this.stingerGain!;
+    this.dipMusic(t, 0.28, 1.4);
+    this.tone({ t, freq: 80, freqEnd: 340, type: 'sine', dur: 1.05, peak: 0.28, attack: 0.55, reverse: true, dest: d, priority: true });
+    this.tone({ t: t + 0.12, freq: 220, freqEnd: 880, type: 'triangle', dur: 0.95, peak: 0.14, attack: 0.45, dest: d, filter: { type: 'bandpass', freq: 600, freqEnd: 2400, Q: 2 }, priority: true });
+    this.noise({ t: t + 0.05, dur: 1.1, peak: 0.18, attack: 0.55, dest: d, type: 'bandpass', freq: 420, freqEnd: 2600, Q: 1.6, priority: true });
+    this.tone({ t: t + 0.82, freq: 64, freqEnd: 38, type: 'sine', dur: 0.75, peak: 0.34, attack: 0.02, dest: d, priority: true });
   }
 }

@@ -679,7 +679,8 @@ export class EnemyManager {
     timeSlowPos: THREE.Vector3 | null,
     obstacles: ObstacleCylinder[],
     arenaHalf: number,
-    callbacks: BossCallbacks
+    callbacks: BossCallbacks,
+    getGroundY?: (x: number, z: number) => number
   ): void {
     // Update Symbiote corruption / magma pools
     for (let i = this.pools.length - 1; i >= 0; i--) {
@@ -769,9 +770,11 @@ export class EnemyManager {
         e.model.rotation.x = 0;
       }
 
+      const groundY = getGroundY ? getGroundY(e.pos.x, e.pos.z) : 0;
+
       if (e.liftedTimer > 0) {
         e.liftedTimer -= dt;
-        const targetY = e.kind === 'behemoth' || e.kind === 'chorus' ? 2.0 : 4.2;
+        const targetY = groundY + (e.kind === 'behemoth' || e.kind === 'chorus' ? 2.0 : 4.2);
         e.pos.y = THREE.MathUtils.lerp(e.pos.y, targetY, Math.min(1, dt * 5));
         e.model.rotation.x = Math.sin(e.liftedTimer * 7) * 0.25;
         if (e.liftedTimer <= 0) {
@@ -782,17 +785,19 @@ export class EnemyManager {
         continue;
       }
 
-      if (e.pos.y > 0 || e.vel.y !== 0) {
+      if (e.pos.y > groundY + 0.05 || e.vel.y !== 0) {
         e.vel.y -= 28 * dt;
         e.pos.y += e.vel.y * dt;
-        if (e.pos.y <= 0) {
+        if (e.pos.y <= groundY) {
           if (e.vel.y < -12) {
             this.damageEnemy(e, e.kind === 'behemoth' || e.kind === 'chorus' ? 52 : 36, undefined, 0, 28);
             if (e.dead) continue;
           }
-          e.pos.y = 0;
+          e.pos.y = groundY;
           e.vel.y = 0;
         }
+      } else {
+        e.pos.y = THREE.MathUtils.lerp(e.pos.y, groundY, Math.min(1, dt * 14));
       }
 
       const isBoss = e.kind === 'behemoth' || e.kind === 'chorus';
@@ -948,7 +953,7 @@ export class EnemyManager {
           if (e.telegraphRing) {
             e.telegraphRing.visible = true;
             const slamRadius = isBoss ? 12.0 : 5.0;
-            e.telegraphRing.position.set(e.pos.x, 0.08, e.pos.z);
+            e.telegraphRing.position.set(e.pos.x, groundY + 0.09, e.pos.z);
             e.telegraphRing.scale.set(slamRadius, slamRadius, 1);
           }
           if (e.kind !== 'chorus') {

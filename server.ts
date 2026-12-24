@@ -40,6 +40,7 @@ const ALLOWED_MODES = new Set<MultiplayerMode>([
 
 const ALLOWED_WORLDS = new Set<WorldId>([
   'haven',
+  'multiverse_hub',
   'impact',
   'whiteout',
   'inferno',

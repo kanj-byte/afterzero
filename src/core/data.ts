@@ -42,13 +42,25 @@ export const WORLDS: WorldMeta[] = [
     id: 'haven',
     index: 0,
     name: 'THE LAST HAVEN',
-    subtitle: 'Central Sanctuary Hub',
-    catastrophe: 'Fracture Nexus',
+    subtitle: 'Central Survivor Civilization',
+    catastrophe: 'Fracture Sanctuary',
     description:
-      'Humanity’s living bastion between all eight dimensions. Visit Commander Vance, Dr. Lyra’s Fracture Lab, Multiplayer Ops, Armory, or step into any Dimension Portal.',
+      'Humanity’s fortified multi-district settlement built around the monumental Fracture Core. Explore residential terraces, market stalls, medical & research wings, sub-level generators, and the Landing Pad.',
     status: 'hub',
     accent: '#2de2ff',
     chapterTitle: 'Sanctuary Between Realities',
+  },
+  {
+    id: 'multiverse_hub',
+    index: 0,
+    name: 'THE MULTIVERSE HUB',
+    subtitle: 'Dimensional Transit Nexus',
+    catastrophe: 'Eight-World Convergence',
+    description:
+      'A monumental suspended dimensional cathedral channeling the Fracture Core into eight bespoke world gateways. Inspect and initiate cinematic dimensional transit to any apocalypse.',
+    status: 'hub',
+    accent: '#52f7ff',
+    chapterTitle: 'Nexus of Eight Realities',
   },
   {
     id: 'impact',
@@ -483,6 +495,7 @@ export const DEFAULT_SAVE: SaveData = {
   completedWorlds: [],
   unlockedWorlds: [
     'haven',
+    'multiverse_hub',
     'impact',
     'whiteout',
     'inferno',

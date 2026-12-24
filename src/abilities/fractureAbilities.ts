@@ -396,7 +396,8 @@ export class FractureAbilitySystem {
     debris: PhysicsDebris[],
     enemies: EnemyManager | null,
     onEnemyKilled: (kind: string, pos: THREE.Vector3) => void,
-    onPortalTeleport: () => void
+    onPortalTeleport: () => void,
+    getGroundY?: (x: number, z: number) => number
   ): void {
     for (let i = 0; i < this.cooldowns.length; i++) {
       if (this.cooldowns[i] > 0) {
@@ -498,8 +499,9 @@ export class FractureAbilitySystem {
       d.mesh.rotation.y += d.rotVel.y * dt;
       d.mesh.rotation.z += d.rotVel.z * dt;
 
-      if (d.mesh.position.y < d.radius) {
-        d.mesh.position.y = d.radius;
+      const floorY = (getGroundY ? getGroundY(d.mesh.position.x, d.mesh.position.z) : 0) + d.radius;
+      if (d.mesh.position.y < floorY) {
+        d.mesh.position.y = floorY;
         if (Math.abs(d.vel.y) > 3.5) {
           d.vel.y = -d.vel.y * 0.32;
         } else {

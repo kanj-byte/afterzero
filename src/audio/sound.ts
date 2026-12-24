@@ -3,6 +3,13 @@ import { AdaptiveAudio, type AudioWorldKey, type StingerKind } from './adaptiveA
 
 export type { AudioWorldKey, StingerKind };
 
+export interface SpatialAmbienceSource {
+  x: number;
+  z: number;
+  radius: number;
+  kind: 'core' | 'generator' | 'gateway' | 'market';
+}
+
 export class SoundSystem {
   private audio: AudioManager;
   private adaptive: AdaptiveAudio;
@@ -10,6 +17,10 @@ export class SoundSystem {
   private currentBgm: string | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private lastStepTime = 0;
+  private spatialOsc: OscillatorNode | null = null;
+  private spatialSub: OscillatorNode | null = null;
+  private spatialGain: GainNode | null = null;
+  private spatialPan: StereoPannerNode | null = null;
 
   constructor() {
     this.audio = createAudio({
@@ -88,6 +99,87 @@ export class SoundSystem {
 
   public update(dt: number): void {
     this.adaptive.update(dt);
+  }
+
+  /** Updates stereo-panned, distance-attenuated spatial resonance near major 3D landmarks (Core, Generators, Gateways). */
+  public updateSpatialAmbience(
+    listenerX: number,
+    listenerZ: number,
+    listenerCamYaw: number,
+    sources: readonly SpatialAmbienceSource[]
+  ): void {
+    const c = this.getCtx();
+    if (!c || sources.length === 0) {
+      if (this.spatialGain && this.audio.context) {
+        this.spatialGain.gain.setTargetAtTime(0, this.audio.context.currentTime, 0.25);
+      }
+      return;
+    }
+
+    // Lazily create a lightweight continuous spatial drone voice
+    if (!this.spatialGain) {
+      try {
+        const gain = c.ctx.createGain();
+        gain.gain.value = 0;
+        const pan = c.ctx.createStereoPanner();
+        const lp = c.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 420;
+        const osc = c.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = 110;
+        const sub = c.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.value = 55;
+        osc.connect(lp);
+        sub.connect(lp);
+        lp.connect(pan);
+        pan.connect(gain);
+        gain.connect(c.out);
+        osc.start();
+        sub.start();
+        this.spatialOsc = osc;
+        this.spatialSub = sub;
+        this.spatialGain = gain;
+        this.spatialPan = pan;
+      } catch {
+        return;
+      }
+    }
+
+    let strongest = 0;
+    let bestSrc: SpatialAmbienceSource | null = null;
+    for (const s of sources) {
+      const d = Math.hypot(s.x - listenerX, s.z - listenerZ);
+      if (d < s.radius) {
+        const w = Math.pow(1 - d / s.radius, 1.8);
+        if (w > strongest) {
+          strongest = w;
+          bestSrc = s;
+        }
+      }
+    }
+
+    const now = c.ctx.currentTime;
+    if (!bestSrc || strongest < 0.02) {
+      this.spatialGain.gain.setTargetAtTime(0, now, 0.2);
+      return;
+    }
+
+    // Stereo pan relative to camera right vector
+    const dx = bestSrc.x - listenerX;
+    const dz = bestSrc.z - listenerZ;
+    const dist = Math.max(0.01, Math.hypot(dx, dz));
+    const rightX = Math.cos(listenerCamYaw);
+    const rightZ = -Math.sin(listenerCamYaw);
+    const panVal = Math.max(-0.85, Math.min(0.85, (dx / dist) * rightX + (dz / dist) * rightZ));
+
+    const freqMap = { core: 98, generator: 64, gateway: 146, market: 122 };
+    const targetFreq = freqMap[bestSrc.kind];
+    this.spatialOsc?.frequency.setTargetAtTime(targetFreq, now, 0.25);
+    this.spatialSub?.frequency.setTargetAtTime(targetFreq * 0.5, now, 0.25);
+    this.spatialPan?.pan.setTargetAtTime(panVal, now, 0.12);
+    this.spatialGain.gain.setTargetAtTime(strongest * 0.14, now, 0.18);
   }
 
   public playBgm(track: 'bgm_haven' | 'bgm_impact'): void {

@@ -4,6 +4,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 export type GradeWorldKey =
   | 'title'
   | 'haven'
+  | 'multiverse_hub'
   | 'impact'
   | 'whiteout'
   | 'inferno'
@@ -35,15 +36,25 @@ export const GRADE_PROFILES: Record<GradeWorldKey, GradeProfile> = {
     vignette: 0.42,
     grain: 0.022,
   },
-  // Clean crisp blue-silver with subtle warm golden highlights
+  // Grounded golden-hour daylight with cool slate shadows (RDR2 / Jedi: Survivor tone)
   haven: {
-    lift: [-0.005, 0.003, 0.014],
-    gamma: [0.99, 1.01, 1.03],
-    gain: [1.05, 1.02, 0.97],
-    saturation: 1.04,
-    contrast: 1.04,
-    vignette: 0.24,
+    lift: [-0.004, 0.002, 0.009],
+    gamma: [1.0, 1.0, 1.01],
+    gain: [1.06, 1.02, 0.96],
+    saturation: 0.98,
+    contrast: 1.05,
+    vignette: 0.22,
     grain: 0.012,
+  },
+  // Monumental dimensional cathedral: deep obsidian shadows, crisp silver-cyan stone highlights
+  multiverse_hub: {
+    lift: [-0.008, 0.002, 0.018],
+    gamma: [0.96, 1.0, 1.06],
+    gain: [0.98, 1.04, 1.1],
+    saturation: 1.02,
+    contrast: 1.1,
+    vignette: 0.34,
+    grain: 0.014,
   },
   // Ember-orange highlights, smoky cool-teal shadows, subtle grit
   impact: {
@@ -218,6 +229,7 @@ uniform float uTimeSlow;
 uniform float uSurge;
 uniform float uLetterbox;
 uniform float uUnderwater;
+uniform float uPortalTransit;
 
 varying vec2 vUv;
 
@@ -372,9 +384,15 @@ void main() {
     col += vec3(0.06, 0.38, 0.44) * caustic * surfaceBias * uUnderwater * 0.45;
   }
 
-  // 9) FractureWarp electric cyan refractive rim fringe
+  // 9) FractureWarp electric cyan refractive rim fringe + Portal Transit dimensional convergence
   if (uFractureWarp > 0.001) {
     col += vec3(0.08, 0.82, 1.28) * fractureRing * uFractureWarp * 0.34;
+  }
+  if (uPortalTransit > 0.001) {
+    float pt = clamp(uPortalTransit, 0.0, 1.0);
+    float radial = smoothstep(0.1, 1.15, edgeR);
+    vec3 portalCol = mix(vec3(0.18, 0.72, 1.15), vec3(0.96, 0.99, 1.05), pt * pt);
+    col = mix(col, portalCol * 1.45, clamp(pt * pt * 0.92 + radial * pt * 0.5, 0.0, 1.0));
   }
 
   // 10) Infection bio-vein vignette (stage 1+) & deep crimson-violet shift (stage 4)
@@ -476,6 +494,7 @@ const CINEMATIC_SHADER = {
     uSurge: { value: 0 },
     uLetterbox: { value: 0 },
     uUnderwater: { value: 0 },
+    uPortalTransit: { value: 0 },
   },
   vertexShader: CINEMATIC_VERTEX_SHADER,
   fragmentShader: CINEMATIC_FRAGMENT_SHADER,
@@ -507,6 +526,7 @@ export class CinematicPass {
 
   private letterboxCurrent = 0;
   private letterboxTarget = 0;
+  private portalTransit = 0;
 
   private underwaterCurrent = 0;
   private underwaterTarget = 0;
@@ -591,6 +611,10 @@ export class CinematicPass {
 
   public setUnderwater(v: number): void {
     this.underwaterTarget = clamp(v, 0, 1);
+  }
+
+  public setPortalTransit(v: number): void {
+    this.portalTransit = clamp(v, 0, 1);
   }
 
   public setEnabled(enabled: boolean): void {
@@ -735,5 +759,6 @@ export class CinematicPass {
     u.uSurge.value = this.surgeCurrent;
     u.uLetterbox.value = this.letterboxCurrent;
     u.uUnderwater.value = this.underwaterCurrent;
+    u.uPortalTransit.value = this.portalTransit;
   }
 }

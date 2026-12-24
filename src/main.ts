@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import {
   deleteState,
   loadState,
@@ -18,7 +19,13 @@ import {
   DEFAULT_SAVE,
   WORLDS,
 } from './core/data.js';
-import { createSkyDome, loadAllAssets, type LoadedAssets } from './core/assets.js';
+import { loadAllAssets, type LoadedAssets } from './core/assets.js';
+import {
+  createArchitecturalMaterials,
+  createAtmosphericSkyDome,
+  type ArchitecturalMaterials,
+  type AtmosphericSkyDome,
+} from './core/pbrMaterials.js';
 import { CinematicPass, type GradeWorldKey } from './core/cinematicPass.js';
 import { warmupShaders } from './core/shaderWarmup.js';
 import {
@@ -58,6 +65,7 @@ import {
 import { VfxSystem } from './core/vfx.js';
 import { SoundSystem, type AudioWorldKey } from './audio/sound.js';
 import { createHavenWorld, type HavenWorldContext } from './world/havenWorld.js';
+import { createMultiverseHub, type MultiverseHubContext } from './world/multiverseHub.js';
 import {
   createDimensionWorld,
   type DimensionWorldContext,
@@ -82,6 +90,7 @@ import type {
   MultiplayerMatchState,
   MultiplayerMode,
   NetworkEnemySnapshot,
+  ObstacleBox,
   PlayableDimensionId,
   PlayerCustomization,
   RealmZeroBlueprint,
@@ -130,14 +139,16 @@ class AfterzeroGame {
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private cinematicPass: CinematicPass | null = null;
+  private smaaPass: SMAAPass | null = null;
 
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
-  private sky: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
+  private sky: AtmosphericSkyDome;
   private fog: THREE.FogExp2;
 
   private assets!: LoadedAssets;
+  private archMats!: ArchitecturalMaterials;
   private sound = new SoundSystem();
   private vfx = new VfxSystem();
   private symbiote = new SymbioteRuntime();
@@ -149,6 +160,7 @@ class AfterzeroGame {
   private multiplayer!: WebSocketMultiplayerClient;
 
   private havenWorld!: HavenWorldContext;
+  private multiverseHub!: MultiverseHubContext;
   private dimensionWorld: DimensionWorldContext | null = null;
   private realmZeroWorld: RealmZeroContext | null = null;
 
@@ -176,6 +188,18 @@ class AfterzeroGame {
   private bossIntroTimer = 0;
   private bossIntroFocusPos = new THREE.Vector3();
   private quarantineBarkTimer = 0;
+
+  // Cinematic Portal Transit state
+  private portalTransitTimer = 0;
+  private portalTransitDuration = 1.25;
+  private portalTransitTarget: WorldId | null = null;
+  private portalTransitSwapped = false;
+  private portalTransitFocus = new THREE.Vector3();
+
+  // Grounded cinematic over-the-shoulder camera state
+  private currentShoulderX = 0.42;
+  private currentFovOffset = 0;
+  private currentCamDist = 6.9;
 
   // Prologue Tutorial & World Side Mission tracking
   private tutorialStepIndex = 0;
@@ -226,49 +250,50 @@ class AfterzeroGame {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.fog = new THREE.FogExp2('#1c2a3e', 0.0068);
+    this.fog = new THREE.FogExp2('#4b6076', 0.0044);
     this.scene.fog = this.fog;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.45;
+    this.scene.environmentIntensity = 0.56;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(
       62,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.15,
-      360
+      420
     );
 
-    this.hemiLight = new THREE.HemisphereLight(0x8bc8ff, 0x2a3345, 1.35);
+    this.hemiLight = new THREE.HemisphereLight(0x9ec8e8, 0x3b352e, 1.25);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.4);
-    this.sunLight.position.set(28, 46, 24);
+    this.sunLight = new THREE.DirectionalLight(0xffe4bc, 2.55);
+    this.sunLight.position.set(36, 52, 26);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(1536, 1536);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 130;
-    const d = 34;
+    this.sunLight.shadow.camera.far = 165;
+    const d = 46;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x4fc3ff, 0.72);
-    this.rimLight.position.set(-28, 22, -26);
+    this.rimLight = new THREE.DirectionalLight(0x6cb8e8, 0.58);
+    this.rimLight.position.set(-28, 24, -26);
     this.scene.add(this.rimLight);
 
-    this.sky = createSkyDome('#0f2242', '#355c7d', '#111824');
+    this.sky = createAtmosphericSkyDome();
     this.scene.add(this.sky.mesh);
 
     if (!this.isSoftwareGl) {
@@ -276,15 +301,17 @@ class AfterzeroGame {
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.34,
-        0.42,
-        0.88
+        0.2,
+        0.38,
+        0.96
       );
       this.composer.addPass(this.bloomPass);
       this.cinematicPass = new CinematicPass();
       this.cinematicPass.setProfile('title', 0.01);
       this.composer.addPass(this.cinematicPass.pass);
       this.composer.addPass(new OutputPass());
+      this.smaaPass = new SMAAPass();
+      this.composer.addPass(this.smaaPass);
     }
   }
 
@@ -572,15 +599,20 @@ class AfterzeroGame {
 
     const [loadedAssets] = await Promise.all([loadAllAssets(), this.sound.preload()]);
     this.assets = loadedAssets;
+    this.archMats = createArchitecturalMaterials(this.assets);
 
     this.player = new PlayerController(this.assets);
     this.player.setMutations(this.save.symbioteMutations);
     this.player.applySuitColor(this.save.customization.suitColor);
     this.enemies = new EnemyManager(this.assets);
     this.remotePlayers = new RemotePlayerManager(this.assets);
-    this.havenWorld = createHavenWorld(this.assets);
+    this.havenWorld = createHavenWorld(this.assets, this.archMats);
     this.havenWorld.setCompletedWorlds(this.save.completedWorlds.length);
     this.syncHavenLoreDiscovered();
+
+    this.multiverseHub = createMultiverseHub(this.assets, this.archMats);
+    this.multiverseHub.group.visible = false;
+    this.multiverseHub.setCompletedWorlds(this.save.completedWorlds);
 
     this.scene.add(this.player.group);
     this.scene.add(this.abilities.group);
@@ -588,6 +620,7 @@ class AfterzeroGame {
     this.scene.add(this.remotePlayers.group);
     this.scene.add(this.vfx.group);
     this.scene.add(this.havenWorld.group);
+    this.scene.add(this.multiverseHub.group);
 
     this.player.resetForWorld(new THREE.Vector3(0, 0, 22), this.save.evolutionPath, true);
     this.applyHavenAtmosphere();
@@ -802,19 +835,33 @@ class AfterzeroGame {
   private applySettings(s: GameSettings): void {
     this.sound.setMuted(s.muted);
     this.sound.setVolumes(s.bgmVolume, s.sfxVolume);
-    this.camera.fov = THREE.MathUtils.clamp(s.fov, 50, 85);
+    this.camera.fov = THREE.MathUtils.clamp(s.fov + this.currentFovOffset, 48, 95);
     this.camera.updateProjectionMatrix();
 
     if (!this.isSoftwareGl) {
       const prMap = { low: 0.75, medium: 1.0, high: 1.35, ultra: Math.min(window.devicePixelRatio || 1.5, 2) };
-      this.renderer.setPixelRatio(prMap[s.graphicsQuality] ?? 1.25);
+      const pr = prMap[s.graphicsQuality] ?? 1.25;
+      this.renderer.setPixelRatio(pr);
+      if (this.composer) this.composer.setPixelRatio(pr);
       this.renderer.shadowMap.enabled = s.graphicsQuality !== 'low';
       this.sunLight.castShadow = s.graphicsQuality !== 'low';
+      const targetShadowSize =
+        s.graphicsQuality === 'ultra' ? 2048 : s.graphicsQuality === 'high' ? 1536 : 1024;
+      if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
+        this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
       if (this.bloomPass) {
-        this.bloomPass.strength = s.bloomEnabled && s.graphicsQuality !== 'low' ? 0.34 : 0.0;
+        this.bloomPass.strength = s.bloomEnabled && s.graphicsQuality !== 'low' ? 0.2 : 0.0;
       }
       if (this.cinematicPass) {
         this.cinematicPass.setEnabled(s.graphicsQuality !== 'low');
+      }
+      if (this.smaaPass) {
+        this.smaaPass.enabled = s.graphicsQuality === 'high' || s.graphicsQuality === 'ultra';
       }
     }
   }
@@ -1096,25 +1143,59 @@ class AfterzeroGame {
   }
 
   private applyHavenAtmosphere(): void {
-    this.sky.material.uniforms.uZenith.value.set('#0e2244');
-    this.sky.material.uniforms.uHorizon.value.set('#386285');
-    this.sky.material.uniforms.uGround.value.set('#101824');
-    this.fog.color.set('#20344c');
-    this.fog.density = 0.0065;
-    this.hemiLight.color.setHex(0x94d2ff);
-    this.hemiLight.groundColor.setHex(0x283447);
-    this.hemiLight.intensity = 1.4;
-    this.sunLight.color.setHex(0xfff0db);
-    this.sunLight.intensity = 2.4;
-    this.rimLight.color.setHex(0x2de2ff);
+    this.sky.setAtmosphere({
+      zenith: '#193252',
+      horizon: '#8598a8',
+      ground: '#1a1c20',
+      sunDir: [0.48, 0.34, -0.81],
+      sunColor: '#ffe0b2',
+      sunIntensity: 1.08,
+      cloudColor: '#e6dccf',
+      cloudDensity: 0.48,
+      starIntensity: 0.08,
+      riftColor: '#48c8f0',
+      riftIntensity: 0.16,
+    });
+    this.fog.color.set('#5c7288');
+    this.fog.density = 0.0042;
+    this.hemiLight.color.setHex(0x9ec8e8);
+    this.hemiLight.groundColor.setHex(0x3b352e);
+    this.hemiLight.intensity = 1.25;
+    this.sunLight.color.setHex(0xffe4bc);
+    this.sunLight.intensity = 2.55;
+    this.rimLight.color.setHex(0x6cb8e8);
     this.vfx.setWeather('none');
     this.cinematicPass?.setProfile(this.screen === 'title' ? 'title' : 'haven', 1.2);
   }
 
+  private applyMultiverseHubAtmosphere(): void {
+    this.sky.setAtmosphere({
+      zenith: '#060a18',
+      horizon: '#162844',
+      ground: '#04060e',
+      sunDir: [0, 0.55, -0.83],
+      sunColor: '#88d8ff',
+      sunIntensity: 0.65,
+      cloudColor: '#284060',
+      cloudDensity: 0.08,
+      starIntensity: 0.95,
+      riftColor: '#52f7ff',
+      riftIntensity: 0.52,
+    });
+    this.fog.color.set('#0c182c');
+    this.fog.density = 0.005;
+    this.hemiLight.color.setHex(0x6ca8dc);
+    this.hemiLight.groundColor.setHex(0x161d2b);
+    this.hemiLight.intensity = 1.05;
+    this.sunLight.color.setHex(0xd0e8ff);
+    this.sunLight.intensity = 1.9;
+    this.rimLight.color.setHex(0x4fc3ff);
+    this.vfx.setWeather('cosmic');
+    this.cinematicPass?.setProfile('multiverse_hub', 1.2);
+  }
+
   private applyDimensionAtmosphere(atmo: WorldAtmosphereConfig, gradeKey: GradeWorldKey): void {
-    this.sky.material.uniforms.uZenith.value.set(atmo.skyZenith);
-    this.sky.material.uniforms.uHorizon.value.set(atmo.skyHorizon);
-    this.sky.material.uniforms.uGround.value.set(atmo.skyGround);
+    this.sky.setAtmosphere(atmo.sky);
     this.fog.color.set(atmo.fogColor);
     this.fog.density = atmo.fogDensity;
     this.hemiLight.color.setHex(atmo.hemiSky);
@@ -1125,6 +1206,24 @@ class AfterzeroGame {
     this.rimLight.color.setHex(atmo.rimColor);
     this.vfx.setWeather(atmo.weather);
     this.cinematicPass?.setProfile(gradeKey, 1.2);
+  }
+
+  private initiatePortalTransit(target: WorldId, focusPos?: THREE.Vector3): void {
+    if (this.portalTransitTimer > 0) return;
+    this.sound.unlock();
+    this.portalTransitTarget = target;
+    this.portalTransitTimer = this.portalTransitDuration;
+    this.portalTransitSwapped = false;
+    if (focusPos) {
+      this.portalTransitFocus.copy(focusPos);
+    } else {
+      const fwd = this.player.getForwardDirection();
+      this.portalTransitFocus.copy(this.player.pos).addScaledVector(fwd, 5.0);
+      this.portalTransitFocus.y += 2.2;
+    }
+    this.hud.setGatewayInspection(null);
+    this.sound.playStinger('portal_transit');
+    this.cinematicPass?.setFractureWarp(0.9);
   }
 
   private clearActiveDynamicWorlds(): void {
@@ -1208,16 +1307,36 @@ class AfterzeroGame {
 
     if (world === 'haven') {
       this.havenWorld.group.visible = true;
+      this.multiverseHub.group.visible = false;
       this.havenWorld.setCompletedWorlds(this.save.completedWorlds.length);
       this.syncHavenLoreDiscovered();
       this.missionPhase = 'haven_explore';
       this.screen = 'playing';
       this.player.resetForWorld(new THREE.Vector3(0, 0, 22), this.save.evolutionPath, false);
+      this.symbiote.reset(this.player.getInfectionStage());
       this.player.hp = this.player.maxHp;
       this.applyHavenAtmosphere();
       this.sound.setWorldAudio('haven');
       this.hud.showGameplayHud();
-      this.hud.showAlert('THE LAST HAVEN // 8 DIMENSION PORTALS ONLINE', 2.6);
+      this.hud.showAlert('THE LAST HAVEN // EXPLORE THE DISTRICTS OR HEAD NORTH TO THE MULTIVERSE HUB', 3.0);
+      this.enableTouchControls(true);
+      this.syncWindowState();
+      return;
+    }
+
+    if (world === 'multiverse_hub') {
+      this.havenWorld.group.visible = false;
+      this.multiverseHub.group.visible = true;
+      this.multiverseHub.setCompletedWorlds(this.save.completedWorlds);
+      this.missionPhase = 'haven_explore';
+      this.screen = 'playing';
+      this.player.resetForWorld(this.multiverseHub.spawnPos, this.save.evolutionPath, false);
+      this.symbiote.reset(this.player.getInfectionStage());
+      this.player.hp = this.player.maxHp;
+      this.applyMultiverseHubAtmosphere();
+      this.sound.setWorldAudio('multiverse_hub');
+      this.hud.showGameplayHud();
+      this.hud.showAlert('THE MULTIVERSE HUB // APPROACH ANY WORLD GATEWAY TO INSPECT & TRANSIT', 3.4);
       this.enableTouchControls(true);
       this.syncWindowState();
       return;
@@ -1225,7 +1344,8 @@ class AfterzeroGame {
 
     const dimId = world as PlayableDimensionId;
     this.havenWorld.group.visible = false;
-    this.dimensionWorld = createDimensionWorld(dimId, this.assets);
+    this.multiverseHub.group.visible = false;
+    this.dimensionWorld = createDimensionWorld(dimId, this.assets, this.archMats);
     this.scene.add(this.dimensionWorld.group);
 
     // Sync already-discovered lore terminals for this world
@@ -1241,29 +1361,40 @@ class AfterzeroGame {
     this.waveSpawnTimer = 5.0;
     this.fractureEventTimer = 30.0;
     this.player.resetForWorld(this.dimensionWorld.spawnPos, this.save.evolutionPath, true);
+    this.symbiote.reset(this.player.getInfectionStage());
     this.applyDimensionAtmosphere(this.dimensionWorld.atmosphere, dimId);
     this.sound.setWorldAudio(dimId as AudioWorldKey);
     this.refreshSideMissionHud();
 
-    // Only Room Host (or solo player) spawns world AI enemies
+    // Only Room Host (or solo player) spawns world AI enemies on terrain height
     const isAuthority = !this.multiplayer.isConnected() || this.multiplayer.isHost();
     if (isAuthority) {
       const variant = getVariantForWorld(dimId);
       const roster = this.getWorldEnemyRoster(dimId);
-      const spawnCoords = [
-        new THREE.Vector3(-28, 0, -14),
-        new THREE.Vector3(-34, 0, -24),
-        new THREE.Vector3(0, 0, -34),
-        new THREE.Vector3(28, 0, -14),
+      const spawnCoords: Array<[number, number]> = [
+        [-28, -14],
+        [-34, -24],
+        [0, -34],
+        [28, -14],
       ];
       roster.forEach((kind, idx) => {
-        this.enemies.spawn(kind, spawnCoords[idx % spawnCoords.length], { variant });
+        const [sx, sz] = spawnCoords[idx % spawnCoords.length];
+        const sy = this.dimensionWorld!.getGroundY(sx, sz);
+        this.enemies.spawn(kind, new THREE.Vector3(sx, sy, sz), { variant });
       });
       // Spawn 2 Infected Survivors in worlds with Rescue side missions (or Extinction/Impact!)
       const hasRescue = this.getActiveSideMissionsForWorld(dimId).some((m) => m.kind === 'rescue');
       if (hasRescue || dimId === 'extinction' || dimId === 'impact') {
-        this.enemies.spawn('infected_survivor', new THREE.Vector3(-22, 0, 12), { variant });
-        this.enemies.spawn('infected_survivor', new THREE.Vector3(24, 0, 12), { variant });
+        this.enemies.spawn(
+          'infected_survivor',
+          new THREE.Vector3(-22, this.dimensionWorld.getGroundY(-22, 12), 12),
+          { variant }
+        );
+        this.enemies.spawn(
+          'infected_survivor',
+          new THREE.Vector3(24, this.dimensionWorld.getGroundY(24, 12), 12),
+          { variant }
+        );
       }
     }
 
@@ -1308,6 +1439,7 @@ class AfterzeroGame {
     this.enemies.clear();
     this.clearActiveDynamicWorlds();
     this.havenWorld.group.visible = false;
+    this.multiverseHub.group.visible = false;
 
     this.realmZeroWorld = createRealmZeroWorld(this.rzBlueprint, this.assets);
     this.scene.add(this.realmZeroWorld.group);
@@ -1514,6 +1646,7 @@ class AfterzeroGame {
     this.clearActiveDynamicWorlds();
     this.enemies.clear();
     this.havenWorld.group.visible = true;
+    this.multiverseHub.group.visible = false;
     this.activeWorld = 'haven';
     this.applyHavenAtmosphere();
     this.sound.setWorldAudio('title');
@@ -1538,6 +1671,7 @@ class AfterzeroGame {
 
   private getActiveDebris() {
     if (this.activeWorld === 'haven') return this.havenWorld.debris;
+    if (this.activeWorld === 'multiverse_hub') return this.multiverseHub.debris;
     if (this.activeWorld === 'realm_zero' && this.realmZeroWorld) return this.realmZeroWorld.debris;
     return this.dimensionWorld?.debris ?? [];
   }
@@ -2341,7 +2475,14 @@ class AfterzeroGame {
       this.sound.unlock();
       if (e.button === 0) {
         if (!this.pointerLocked && !window.matchMedia?.('(pointer: coarse)').matches) {
-          this.canvas.requestPointerLock?.();
+          try {
+            const req = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+            if (req && typeof req.catch === 'function') {
+              req.catch(() => {});
+            }
+          } catch {
+            // Pointer lock may be unavailable in embedded frames
+          }
         }
         if (this.activeWorld === 'realm_zero' && !this.rzPlayMode) {
           this.handleRealmZeroAction('place');
@@ -2601,6 +2742,28 @@ class AfterzeroGame {
   private stepSimulation(dt: number): void {
     this.elapsed += dt;
     this.sound.update(dt);
+    this.sky.update(this.elapsed);
+
+    // Tick cinematic portal transit sequence
+    if (this.portalTransitTimer > 0) {
+      this.portalTransitTimer = Math.max(0, this.portalTransitTimer - dt);
+      const progress = 1 - this.portalTransitTimer / this.portalTransitDuration;
+      const peak = 0.52;
+      const transitAmt =
+        progress < peak
+          ? Math.pow(progress / peak, 1.35)
+          : Math.pow(Math.max(0, (1 - progress) / (1 - peak)), 1.25);
+      this.cinematicPass?.setPortalTransit(transitAmt);
+      if (!this.portalTransitSwapped && progress >= peak && this.portalTransitTarget) {
+        this.portalTransitSwapped = true;
+        const dest = this.portalTransitTarget;
+        this.enterWorld(dest);
+      }
+      if (this.portalTransitTimer <= 0) {
+        this.portalTransitTarget = null;
+        this.cinematicPass?.setPortalTransit(0);
+      }
+    }
 
     if (this.cinematicPass) {
       const stage = this.player?.getInfectionStage() ?? 0;
@@ -2619,9 +2782,9 @@ class AfterzeroGame {
 
     if (this.screen === 'title') {
       this.havenWorld.update(dt, this.elapsed);
-      const ang = this.elapsed * 0.14;
-      this.camera.position.set(Math.sin(ang) * 29, 11.5, Math.cos(ang) * 29);
-      this.camera.lookAt(0, 5.2, -3);
+      const ang = this.elapsed * 0.11;
+      this.camera.position.set(Math.sin(ang) * 38, 14.5 + Math.sin(ang * 1.4) * 1.6, Math.cos(ang) * 38);
+      this.camera.lookAt(0, 7.2, -2);
       return;
     }
 
@@ -2682,25 +2845,45 @@ class AfterzeroGame {
     const obstacles =
       this.activeWorld === 'haven'
         ? this.havenWorld.obstacles
-        : this.activeWorld === 'realm_zero' && this.realmZeroWorld
-          ? this.realmZeroWorld.obstacles
-          : this.dimensionWorld?.obstacles ?? [];
+        : this.activeWorld === 'multiverse_hub'
+          ? this.multiverseHub.obstacles
+          : this.activeWorld === 'realm_zero' && this.realmZeroWorld
+            ? this.realmZeroWorld.obstacles
+            : this.dimensionWorld?.obstacles ?? [];
+    const boxObstacles: ObstacleBox[] =
+      this.activeWorld === 'haven'
+        ? this.havenWorld.boxObstacles
+        : this.activeWorld === 'multiverse_hub'
+          ? this.multiverseHub.boxObstacles
+          : [];
     const worldPlatforms =
-      this.activeWorld === 'realm_zero' && this.realmZeroWorld
-        ? this.realmZeroWorld.platforms
-        : this.dimensionWorld?.platforms ?? [];
+      this.activeWorld === 'haven'
+        ? this.havenWorld.platforms
+        : this.activeWorld === 'multiverse_hub'
+          ? this.multiverseHub.platforms
+          : this.activeWorld === 'realm_zero' && this.realmZeroWorld
+            ? this.realmZeroWorld.platforms
+            : this.dimensionWorld?.platforms ?? [];
     const allPlatforms =
       worldPlatforms.length > 0
         ? [...this.abilities.architectBlocks, ...worldPlatforms]
         : this.abilities.architectBlocks;
+    const getGroundY =
+      this.activeWorld === 'haven'
+        ? this.havenWorld.getGroundY
+        : this.dimensionWorld
+          ? this.dimensionWorld.getGroundY
+          : undefined;
     const debris = this.getActiveDebris();
     const bounds =
       this.activeWorld === 'haven'
         ? ({ type: 'circle', radius: this.havenWorld.arenaRadius } as const)
-        : ({
-            type: 'box',
-            half: this.realmZeroWorld?.arenaHalfSize ?? this.dimensionWorld?.arenaHalfSize ?? 68,
-          } as const);
+        : this.activeWorld === 'multiverse_hub'
+          ? ({ type: 'circle', radius: this.multiverseHub.arenaRadius } as const)
+          : ({
+              type: 'box',
+              half: this.realmZeroWorld?.arenaHalfSize ?? this.dimensionWorld?.arenaHalfSize ?? 68,
+            } as const);
     const baseGravity =
       this.dimensionWorld?.atmosphere.gravityScale ??
       this.realmZeroWorld?.atmosphere.gravityScale ??
@@ -2720,7 +2903,16 @@ class AfterzeroGame {
         this.sound.playJump();
         this.advanceTutorialStep('jump');
       },
-      gravityScale
+      gravityScale,
+      boxObstacles,
+      getGroundY,
+      (impactSpeed) => {
+        if (impactSpeed > 7) {
+          this.sound.playFootstep(true);
+          this.vfx.emitBurst(this.player.pos, 0x9aa4b0, 6, 3.6, 12, 0.35);
+          this.camShake = Math.max(this.camShake, Math.min(0.16, impactSpeed * 0.008));
+        }
+      }
     );
 
     // Tick Symbiote Runtime (4-stage transitions, whispers, Stage 3 Loss-of-Control impulses!)
@@ -2761,7 +2953,8 @@ class AfterzeroGame {
       debris,
       combatActive ? this.enemies : null,
       (kind, pos) => this.handleEnemyKilled(kind, pos),
-      () => this.sound.playAbility(2)
+      () => this.sound.playAbility(2),
+      getGroundY
     );
 
     this.vfx.update(dt, this.player.pos, this.elapsed);
@@ -2791,10 +2984,20 @@ class AfterzeroGame {
       }
     }
 
+    let showGatewayInspection = false;
+
     if (this.activeWorld === 'haven') {
       const stage = this.player.getInfectionStage();
-      this.havenWorld.update(dt, this.elapsed, this.player.pos, stage);
+      this.havenWorld.update(dt, this.elapsed, this.player.pos, stage, (sparkPos) => {
+        this.vfx.emitBurst(sparkPos, 0xffaa38, 5, 4.2, 16, 0.48);
+      });
       this.sound.setCombatIntensity(0);
+      this.sound.updateSpatialAmbience(
+        this.player.pos.x,
+        this.player.pos.z,
+        this.player.camYaw,
+        this.havenWorld.spatialSources
+      );
 
       // Quarantine reaction when entering Last Haven infected (Stage 3+)
       if (stage >= 3) {
@@ -2806,40 +3009,58 @@ class AfterzeroGame {
         }
       }
 
-      if (this.player.pos.distanceTo(this.havenWorld.purifierPos) < 2.8) {
+      if (
+        this.player.pos.distanceTo(this.havenWorld.purifierPos) < 3.0 ||
+        this.player.pos.distanceTo(this.havenWorld.medPurifierPos) < 3.0
+      ) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 30 * dt);
         this.player.infection = Math.max(0, this.player.infection - 40 * dt);
       }
 
+      const distCore = this.player.pos.distanceTo(this.havenWorld.coreConsolePos);
       const distCmd = this.player.pos.distanceTo(this.havenWorld.commanderPos);
       const distLyra = this.player.pos.distanceTo(this.havenWorld.lyraPos);
       const distRook = this.player.pos.distanceTo(this.havenWorld.rookPos);
       const distMara = this.player.pos.distanceTo(this.havenWorld.maraPos);
       const distMp = this.player.pos.distanceTo(this.havenWorld.mpTerminalPos);
       const distArm = this.player.pos.distanceTo(this.havenWorld.armoryPos);
+      const distVault = this.player.pos.distanceTo(this.havenWorld.vaultForgePos);
 
-      if (distCmd < 4.2 && !this.hud.isDialogueOpen()) {
-        interactText = '[E] TALK TO COMMANDER VANCE (MISSION HQ)';
+      if (distCore < 3.8 && !this.hud.isModalOpen()) {
+        interactText = '[E] INSPECT FRACTURE CORE — RECHARGE ENERGY & STATUS';
+        this.currentInteractAction = () => {
+          this.player.energy = 100;
+          this.player.stamina = 100;
+          this.sound.playRelayStabilized();
+          this.vfx.emitBurst(this.havenWorld.coreConsolePos.clone().setY(1.8), 0x52f7ff, 18);
+          this.cinematicPass?.setFractureWarp(0.45);
+          this.hud.showAlert(
+            `FRACTURE CORE RESONANCE: ${this.save.completedWorlds.length}/8 WORLDS STABILIZED — EXO-RIG RECHARGED 100%`,
+            3.4
+          );
+        };
+      } else if (distCmd < 4.2 && !this.hud.isDialogueOpen()) {
+        interactText = '[E] TALK TO COMMANDER VANCE (COMMAND BASTION)';
         this.currentInteractAction = () => {
           this.releasePointerLock();
           this.advanceTutorialStep('talk');
           this.hud.openDialogue('vance', this.save.completedWorlds.length);
         };
       } else if (distLyra < 4.2 && !this.hud.isDialogueOpen()) {
-        interactText = '[E] TALK TO DR. LYRA CHEN (FRACTURE RESEARCH LAB)';
+        interactText = '[E] TALK TO DR. LYRA CHEN (RESEARCH OBSERVATORY)';
         this.currentInteractAction = () => {
           this.releasePointerLock();
           this.hud.openDialogue('lyra', this.save.completedWorlds.length);
         };
       } else if (distRook < 4.0 && !this.hud.isDialogueOpen()) {
-        interactText = '[E] TALK TO ROOK (QUARTERMASTER & WEAPON FORGE)';
+        interactText = '[E] TALK TO ROOK (MARKET WORKSHOP & FORGE)';
         this.currentInteractAction = () => {
           this.releasePointerLock();
           this.hud.openDialogue('rook', this.save.completedWorlds.length);
         };
       } else if (distMara < 4.0 && !this.hud.isDialogueOpen()) {
         const isMem = this.save.completedWorlds.length >= 7;
-        interactText = isMem ? '[E] PAY RESPECTS AT MARA OKAFOR MEMORIAL' : '[E] TALK TO MARA OKAFOR (VANGUARD SCOUT)';
+        interactText = isMem ? '[E] PAY RESPECTS AT MARA OKAFOR MEMORIAL' : '[E] TALK TO MARA OKAFOR (OBSERVATION OVERLOOK)';
         this.currentInteractAction = () => {
           this.releasePointerLock();
           this.hud.openDialogue('mara', this.save.completedWorlds.length);
@@ -2850,14 +3071,17 @@ class AfterzeroGame {
           this.releasePointerLock();
           void this.hud.openMultiplayerModal();
         };
-      } else if (distArm < 4.0 && !this.hud.isModalOpen()) {
-        interactText = '[E] OPEN WEAPON FORGE, CRAFTING & SYMBIOTE TREE';
+      } else if ((distArm < 4.0 || distVault < 4.0) && !this.hud.isModalOpen()) {
+        interactText =
+          distVault < 4.0
+            ? '[E] SUB-LEVEL VAULT FORGE — WEAPONS, CRAFTING & SYMBIOTE'
+            : '[E] OPEN WEAPON FORGE, CRAFTING & SYMBIOTE TREE';
         this.currentInteractAction = () => {
           this.releasePointerLock();
           this.hud.openCharacterModal(this.save);
         };
       } else {
-        // Check Haven Lore Terminals
+        // Check Haven Lore Terminals (including Sub-Level Generator Vault terminal!)
         for (const lt of this.havenWorld.loreTerminals) {
           if (this.player.pos.distanceTo(lt.pos) < 3.4) {
             interactText = `[E] DECODE HAVEN DATA TERMINAL #${lt.loreIndex + 1}`;
@@ -2868,16 +3092,27 @@ class AfterzeroGame {
             break;
           }
         }
-        // Check 9 Portals in Last Haven's Portal Nexus Ring
+        // Check Grand North Transit Gatehouse to THE MULTIVERSE HUB
         if (!interactText) {
           for (const p of this.havenWorld.portals) {
             const dp = this.player.pos.distanceTo(p.pos);
-            if (dp < 4.4) {
-              interactText = `[E] ENTER ${p.name}`;
-              this.currentInteractAction = () => this.enterWorld(p.worldId);
-              if (dp < 1.95 && this.missionPhase !== 'prologue_training') {
-                this.enterWorld(p.worldId);
-                return;
+            if (dp < 8.0) {
+              showGatewayInspection = true;
+              this.hud.setGatewayInspection({
+                kicker: 'GRAND NORTH GATEHOUSE // TRANSIT ARCH',
+                title: 'THE MULTIVERSE HUB',
+                catastrophe: 'EIGHT-WORLD CONVERGENCE',
+                statusLabel: `${this.save.completedWorlds.length}/8 STABILIZED`,
+                cleared: this.save.completedWorlds.length >= 8,
+                description:
+                  'Enter the monumental suspended dimensional transit cathedral housing all eight apocalypse world gateways and the Realm Zero Architect Spire.',
+                accent: '#52f7ff',
+                cta: '[E] OR STEP THROUGH TO TRANSIT',
+              });
+              interactText = `[E] TRANSIT TO ${p.name}`;
+              this.currentInteractAction = () => this.initiatePortalTransit(p.worldId, p.pos);
+              if (dp < 2.25 && this.missionPhase !== 'prologue_training' && this.portalTransitTimer <= 0) {
+                this.initiatePortalTransit(p.worldId, p.pos);
               }
               break;
             }
@@ -2885,8 +3120,62 @@ class AfterzeroGame {
         }
       }
 
-      compassTargetPos = this.missionPhase === 'prologue_training' ? this.havenWorld.commanderPos : this.havenWorld.portalPos;
-      compassLabel = this.missionPhase === 'prologue_training' ? 'VANCE' : 'PORTAL NEXUS';
+      compassTargetPos =
+        this.missionPhase === 'prologue_training' ? this.havenWorld.commanderPos : this.havenWorld.portalPos;
+      compassLabel = this.missionPhase === 'prologue_training' ? 'VANCE' : 'MULTIVERSE HUB';
+    } else if (this.activeWorld === 'multiverse_hub') {
+      this.multiverseHub.update(dt, this.elapsed);
+      this.sound.setCombatIntensity(0);
+      this.sound.updateSpatialAmbience(
+        this.player.pos.x,
+        this.player.pos.z,
+        this.player.camYaw,
+        this.multiverseHub.spatialSources
+      );
+
+      // Inspect any nearby Dimensional Gateway (8 Worlds, Realm Zero Spire, or Return Bridge to Last Haven)
+      for (const gw of this.multiverseHub.gateways) {
+        const d = this.player.pos.distanceTo(gw.pos);
+        if (d < 8.4) {
+          const isPlayable =
+            gw.worldId !== 'haven' && gw.worldId !== 'multiverse_hub' && gw.worldId !== 'realm_zero';
+          const cleared = isPlayable && this.save.completedWorlds.includes(gw.worldId as PlayableDimensionId);
+          showGatewayInspection = true;
+          this.hud.setGatewayInspection({
+            kicker:
+              gw.worldId === 'haven'
+                ? 'SANCTUARY RETURN BRIDGE'
+                : gw.worldId === 'realm_zero'
+                  ? 'ARCHITECT SANDBOX SPIRE'
+                  : `DIMENSIONAL GATEWAY // ${gw.subtitle.toUpperCase()}`,
+            title: gw.name,
+            catastrophe: gw.catastrophe.toUpperCase(),
+            statusLabel:
+              gw.worldId === 'haven'
+                ? 'SANCTUARY ONLINE'
+                : gw.worldId === 'realm_zero'
+                  ? 'CREATOR MODE'
+                  : cleared
+                    ? 'STABILIZED'
+                    : 'FRACTURE ACTIVE',
+            cleared: cleared || gw.worldId === 'haven',
+            description: gw.description,
+            bossName: gw.bossName,
+            accent: gw.accent,
+            cta: '[E] INITIATE DIMENSIONAL TRANSIT',
+          });
+          interactText = `[E] TRANSIT TO ${gw.name}`;
+          this.currentInteractAction = () => this.initiatePortalTransit(gw.worldId, gw.pos);
+          if (d < 1.75 && this.portalTransitTimer <= 0) {
+            this.initiatePortalTransit(gw.worldId, gw.pos);
+          }
+          break;
+        }
+      }
+
+      const singGw = this.multiverseHub.gateways.find((g) => g.worldId === 'singularity');
+      compassTargetPos = singGw ? singGw.pos : new THREE.Vector3(0, 0, -40);
+      compassLabel = 'SINGULARITY APEX';
     } else if (this.activeWorld === 'realm_zero' && this.realmZeroWorld) {
       const rz = this.realmZeroWorld;
       rz.update(dt, this.elapsed);
@@ -3179,8 +3468,12 @@ class AfterzeroGame {
             if (isAuthority && stabilizedCount < dw.relays.length) {
               const roster = this.getWorldEnemyRoster(dw.worldId);
               const variant = getVariantForWorld(dw.worldId);
-              this.enemies.spawn(roster[0], r.pos.clone().add(new THREE.Vector3(8, 0, 6)), { variant });
-              this.enemies.spawn(roster[1], r.pos.clone().add(new THREE.Vector3(-8, 0, 6)), { variant });
+              const rx1 = r.pos.x + 8;
+              const rz1 = r.pos.z + 6;
+              const rx2 = r.pos.x - 8;
+              const rz2 = r.pos.z + 6;
+              this.enemies.spawn(roster[0], new THREE.Vector3(rx1, dw.getGroundY(rx1, rz1), rz1), { variant });
+              this.enemies.spawn(roster[1], new THREE.Vector3(rx2, dw.getGroundY(rx2, rz2), rz2), { variant });
             }
           }
         }
@@ -3198,11 +3491,9 @@ class AfterzeroGame {
         if (this.waveSpawnTimer <= 0 && this.enemies.getAliveCount() < maxEnemies) {
           this.waveSpawnTimer = 10.5;
           const a = Math.random() * Math.PI * 2;
-          const sp = new THREE.Vector3(
-            THREE.MathUtils.clamp(this.player.pos.x + Math.cos(a) * 24, -55, 55),
-            0,
-            THREE.MathUtils.clamp(this.player.pos.z + Math.sin(a) * 24, -55, 55)
-          );
+          const spx = THREE.MathUtils.clamp(this.player.pos.x + Math.cos(a) * 24, -55, 55);
+          const spz = THREE.MathUtils.clamp(this.player.pos.z + Math.sin(a) * 24, -55, 55);
+          const sp = new THREE.Vector3(spx, dw.getGroundY(spx, spz), spz);
           const roster = this.getWorldEnemyRoster(dw.worldId);
           this.enemies.spawn(roster[Math.floor(Math.random() * roster.length)], sp, {
             variant: getVariantForWorld(dw.worldId),
@@ -3212,25 +3503,38 @@ class AfterzeroGame {
 
       // Update Enemies (Host simulates & broadcasts; Clients interpolate host snapshots!)
       if (isAuthority) {
-        this.enemies.update(dt, this.player.pos, this.camera.position, this.abilities.getTimeSlowPos(), dw.obstacles, dw.arenaHalfSize, {
-          onPlayerHit: (dmg, inf, heavy, ox) => this.handleIncomingPlayerDamage(dmg, inf, heavy, ox),
-          onBossSlam: (pos, radius, col) => {
-            dw.spawnShockwave(pos, col ?? atmo.bossTint, radius, 0.6);
-            this.vfx.emitBurst(pos, col ?? atmo.bossTint, 18);
-            this.sound.playMeteorImpact();
-            this.camShake = Math.max(this.camShake, 0.45);
+        this.enemies.update(
+          dt,
+          this.player.pos,
+          this.camera.position,
+          this.abilities.getTimeSlowPos(),
+          dw.obstacles,
+          dw.arenaHalfSize,
+          {
+            onPlayerHit: (dmg, inf, heavy, ox) => this.handleIncomingPlayerDamage(dmg, inf, heavy, ox),
+            onBossSlam: (pos, radius, col) => {
+              dw.spawnShockwave(pos, col ?? atmo.bossTint, radius, 0.6);
+              this.vfx.emitBurst(pos, col ?? atmo.bossTint, 18);
+              this.sound.playMeteorImpact();
+              this.camShake = Math.max(this.camShake, 0.45);
+            },
+            onBossPhase2: (bossPos, label) => {
+              this.hud.showAlert(label ?? `${atmo.bossName} ENRAGED — PHASE 2 ENGAGED!`, 3.6);
+              this.sound.playSymbioteRoar(true);
+              const roster = this.getWorldEnemyRoster(dw.worldId);
+              const variant = getVariantForWorld(dw.worldId);
+              const bx1 = bossPos.x + 7;
+              const bz1 = bossPos.z + 5;
+              const bx2 = bossPos.x - 7;
+              const bz2 = bossPos.z + 5;
+              this.enemies.spawn(roster[0], new THREE.Vector3(bx1, dw.getGroundY(bx1, bz1), bz1), { variant });
+              this.enemies.spawn(roster[1], new THREE.Vector3(bx2, dw.getGroundY(bx2, bz2), bz2), { variant });
+            },
+            onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
+            onBossSignature: (ev) => this.handleBossSignatureAttack(ev),
           },
-          onBossPhase2: (bossPos, label) => {
-            this.hud.showAlert(label ?? `${atmo.bossName} ENRAGED — PHASE 2 ENGAGED!`, 3.6);
-            this.sound.playSymbioteRoar(true);
-            const roster = this.getWorldEnemyRoster(dw.worldId);
-            const variant = getVariantForWorld(dw.worldId);
-            this.enemies.spawn(roster[0], bossPos.clone().add(new THREE.Vector3(7, 0, 5)), { variant });
-            this.enemies.spawn(roster[1], bossPos.clone().add(new THREE.Vector3(-7, 0, 5)), { variant });
-          },
-          onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
-          onBossSignature: (ev) => this.handleBossSignatureAttack(ev),
-        });
+          dw.getGroundY
+        );
         if (this.multiplayer.isConnected()) {
           this.multiplayer.broadcastEnemySnapshots(this.enemies.exportSnapshots());
         }
@@ -3289,11 +3593,15 @@ class AfterzeroGame {
       }
     }
 
-    this.sunLight.position.set(this.player.pos.x + 28, 46, this.player.pos.z + 24);
+    if (!showGatewayInspection) {
+      this.hud.setGatewayInspection(null);
+    }
+
+    this.sunLight.position.set(this.player.pos.x + 36, 52, this.player.pos.z + 26);
     this.sunLight.target.position.copy(this.player.pos);
     this.sunLight.target.updateMatrixWorld();
 
-    this.updateCamera(dt);
+    this.updateCamera(dt, obstacles, boxObstacles, getGroundY);
 
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const deg = ((-this.player.camYaw * 180) / Math.PI + 360) % 360;
@@ -3307,6 +3615,10 @@ class AfterzeroGame {
       this.dimensionWorld &&
         ['blizzard', 'volcano', 'oxygen', 'spores'].includes(this.dimensionWorld.atmosphere.hazardKind)
     );
+    const districtLabel =
+      this.activeWorld === 'haven'
+        ? this.havenWorld.getDistrictName(this.player.pos.x, this.player.pos.y, this.player.pos.z)
+        : undefined;
 
     this.hud.updateHud({
       dt,
@@ -3342,6 +3654,7 @@ class AfterzeroGame {
       mpMode: this.multiplayer.getGameMode(),
       mpCount: this.multiplayer.getRemotePlayers().length + 1,
       mpMatch: this.latestMatchState,
+      districtLabel,
     });
 
     this.multiplayer.broadcastPlayerState(
@@ -3422,7 +3735,38 @@ class AfterzeroGame {
     }
   }
 
-  private updateCamera(dt: number): void {
+  private updateCamera(
+    dt: number,
+    obstacles: Array<{ x: number; z: number; radius: number; height: number }> = [],
+    boxObstacles: ObstacleBox[] = [],
+    getGroundY?: (x: number, z: number) => number
+  ): void {
+    // Dynamic FOV response (sprint / phase dash / portal transit)
+    const targetFovOff =
+      this.portalTransitTimer > 0 && !this.portalTransitSwapped
+        ? 11
+        : this.player.phaseTimer > 0
+          ? 8.5
+          : this.player.isSprinting
+            ? 4.2
+            : 0;
+    this.currentFovOffset = THREE.MathUtils.lerp(this.currentFovOffset, targetFovOff, 1 - Math.exp(-7 * dt));
+    const desiredFov = THREE.MathUtils.clamp(this.save.settings.fov + this.currentFovOffset, 48, 95);
+    if (Math.abs(this.camera.fov - desiredFov) > 0.04) {
+      this.camera.fov = desiredFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Cinematic Portal Transit Push-in!
+    if (this.portalTransitTimer > 0 && !this.portalTransitSwapped) {
+      const look = this.portalTransitFocus.clone();
+      look.y = Math.max(look.y, 2.2);
+      const approach = look.clone().lerp(this.camera.position, 0.55);
+      this.camera.position.lerp(approach, Math.min(1, dt * 4.5));
+      this.camera.lookAt(look);
+      return;
+    }
+
     // Dramatic Boss Intro Camera Sweep!
     if (this.bossIntroTimer > 0) {
       const ang = this.elapsed * 0.65;
@@ -3436,16 +3780,90 @@ class AfterzeroGame {
       return;
     }
 
-    const dist = 7.4;
-    const target = new THREE.Vector3(this.player.pos.x, this.player.pos.y + 1.85, this.player.pos.z);
-    const horiz = Math.cos(this.player.camPitch) * dist;
-    const vert = Math.sin(this.player.camPitch) * dist;
+    // Over-the-shoulder right offset (tightens on aiming/blocking)
+    const aiming = this.player.rangedRecoilTimer > 0 || this.player.blocking;
+    const targetShoulder = aiming ? 0.78 : 0.42;
+    this.currentShoulderX = THREE.MathUtils.lerp(this.currentShoulderX, targetShoulder, 1 - Math.exp(-9 * dt));
+    const rightX = Math.cos(this.player.camYaw);
+    const rightZ = -Math.sin(this.player.camYaw);
 
-    const desiredPos = new THREE.Vector3(
-      target.x + Math.sin(this.player.camYaw) * horiz,
-      Math.max(0.65, target.y + vert),
-      target.z + Math.cos(this.player.camYaw) * horiz
+    // Subtle grounded walking headbob
+    const horizSpeed = Math.hypot(this.player.vel.x, this.player.vel.z);
+    const bobAmp = this.player.grounded && horizSpeed > 1.2 ? Math.min(1, horizSpeed / 9) * 0.045 : 0;
+    const bobY = Math.sin(this.player.headBobPhase * 2) * bobAmp;
+
+    const target = new THREE.Vector3(
+      this.player.pos.x + rightX * this.currentShoulderX,
+      this.player.pos.y + 1.78 + bobY,
+      this.player.pos.z + rightZ * this.currentShoulderX
     );
+
+    const idealDist = aiming ? 5.6 : 6.9;
+    let clampedDist = idealDist;
+
+    // 14-sample camera collision pullback against BOTH cylinder & box architectural obstacles
+    if (boxObstacles.length > 0 || obstacles.length > 0) {
+      const dirX = Math.sin(this.player.camYaw) * Math.cos(this.player.camPitch);
+      const dirY = Math.sin(this.player.camPitch);
+      const dirZ = Math.cos(this.player.camYaw) * Math.cos(this.player.camPitch);
+      const samples = 14;
+      for (let s = 1; s <= samples; s++) {
+        const dTest = (idealDist * s) / samples;
+        const px = target.x + dirX * dTest;
+        const py = target.y + dirY * dTest;
+        const pz = target.z + dirZ * dTest;
+        let hit = false;
+        for (const box of boxObstacles) {
+          if (
+            px >= box.minX - 0.48 &&
+            px <= box.maxX + 0.48 &&
+            pz >= box.minZ - 0.48 &&
+            pz <= box.maxZ + 0.48 &&
+            py >= (box.minY ?? -10) - 0.3 &&
+            py <= box.maxY + 0.3
+          ) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) {
+          for (const obs of obstacles) {
+            if (py > obs.height + 0.35) continue;
+            const dSq = (px - obs.x) * (px - obs.x) + (pz - obs.z) * (pz - obs.z);
+            const r = obs.radius + 0.48;
+            if (dSq < r * r) {
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (hit) {
+          clampedDist = Math.max(1.9, dTest - 0.55);
+          break;
+        }
+      }
+    }
+
+    this.currentCamDist = THREE.MathUtils.lerp(
+      this.currentCamDist,
+      clampedDist,
+      1 - Math.exp(-(clampedDist < this.currentCamDist ? 22 : 8) * dt)
+    );
+
+    const horiz = Math.cos(this.player.camPitch) * this.currentCamDist;
+    const vert = Math.sin(this.player.camPitch) * this.currentCamDist;
+
+    const camX = target.x + Math.sin(this.player.camYaw) * horiz;
+    const camZ = target.z + Math.cos(this.player.camYaw) * horiz;
+    const camGround = getGroundY ? getGroundY(camX, camZ) : 0;
+    let camY = Math.max(camGround + 0.55, target.y + vert);
+
+    // Keep camera smoothly below ceiling inside Last Haven's Sub-Level Generator Vault
+    if (this.activeWorld === 'haven' && this.player.pos.y < -1.5 && this.player.pos.x > 42) {
+      camY = Math.min(camY, -0.75);
+    }
+
+    const desiredPos = new THREE.Vector3(camX, camY, camZ);
 
     if (this.camShake > 0) {
       this.camShake = Math.max(0, this.camShake - dt * 1.9);
@@ -3548,21 +3966,30 @@ class AfterzeroGame {
       deployToWorld: (w) => this.enterWorld(w, true),
       warpToObjective: () => {
         if (this.activeWorld === 'haven') {
-          this.player.pos.set(0, 0, -21);
+          this.player.pos.set(0, 0, -43);
+          this.player.syncTransform();
+        } else if (this.activeWorld === 'multiverse_hub') {
+          this.player.pos.set(0, 0, -34);
           this.player.syncTransform();
         } else if (this.dimensionWorld) {
           if (this.missionPhase === 'world_collapse') {
-            this.player.pos.set(this.dimensionWorld.extractionPos.x, 0, this.dimensionWorld.extractionPos.z + 2);
+            const ex = this.dimensionWorld.extractionPos.x;
+            const ez = this.dimensionWorld.extractionPos.z + 2;
+            this.player.pos.set(ex, this.dimensionWorld.getGroundY(ex, ez), ez);
             this.player.syncTransform();
           } else {
             const nextRelay = this.dimensionWorld.relays.find((r) => !r.stabilized);
             if (nextRelay) {
-              this.player.pos.set(nextRelay.pos.x, 0, nextRelay.pos.z + 3.2);
+              const rx = nextRelay.pos.x;
+              const rz = nextRelay.pos.z + 3.2;
+              this.player.pos.set(rx, this.dimensionWorld.getGroundY(rx, rz), rz);
               this.player.syncTransform();
             } else {
               const boss = this.enemies.getBoss();
               if (boss) {
-                this.player.pos.set(boss.pos.x, 0, boss.pos.z + 7);
+                const bx = boss.pos.x;
+                const bz = boss.pos.z + 7;
+                this.player.pos.set(bx, this.dimensionWorld.getGroundY(bx, bz), bz);
                 this.player.syncTransform();
               }
             }

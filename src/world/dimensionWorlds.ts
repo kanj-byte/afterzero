@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { cloneModel, type LoadedAssets } from '../core/assets.js';
+import {
+  createBiomeTerrainMaterial,
+  createVolumetricLightMaterial,
+  type ArchitecturalMaterials,
+  type SkyAtmosphereConfig,
+} from '../core/pbrMaterials.js';
+import { buildSculptedTerrainMesh, sampleWorldTerrainHeight } from './terrain.js';
 import type { ArchitectBlock, PhysicsDebris, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from './havenWorld.js';
 import type { ActiveMeteor, FractureRelayNode, ShockwaveRing } from './impactWorld.js';
@@ -8,6 +15,7 @@ export interface WorldAtmosphereConfig {
   skyZenith: string;
   skyHorizon: string;
   skyGround: string;
+  sky: SkyAtmosphereConfig;
   fogColor: string;
   fogDensity: number;
   hemiSky: number;
@@ -48,7 +56,7 @@ export interface LaserSweepHazard {
 }
 
 export interface WorldLoreTerminal {
-  loreIndex: number; // 0..2 within this world's LORE_LOGS
+  loreIndex: number;
   pos: THREE.Vector3;
   group: THREE.Group;
   crystal: THREE.Mesh;
@@ -93,6 +101,7 @@ export interface DimensionWorldContext {
   arenaHalfSize: number;
   craterCenter: THREE.Vector3;
   spawnPos: THREE.Vector3;
+  getGroundY(x: number, z: number): number;
   setExtractionActive(active: boolean): void;
   setCureCratePos(pos: { x: number; z: number } | null): void;
   spawnMeteor(target: THREE.Vector3, radius?: number): void;
@@ -108,38 +117,64 @@ export interface DimensionWorldContext {
 
 export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereConfig> = {
   impact: {
-    skyZenith: '#1e121e',
-    skyHorizon: '#8f3d22',
-    skyGround: '#180f12',
-    fogColor: '#4c241b',
-    fogDensity: 0.0082,
-    hemiSky: 0xffb48a,
-    hemiGround: 0x2d1f26,
-    hemiIntensity: 1.3,
-    sunColor: 0xffc99e,
+    skyZenith: '#1c1820',
+    skyHorizon: '#8a5036',
+    skyGround: '#1a1412',
+    sky: {
+      zenith: '#1c1820',
+      horizon: '#8a5036',
+      ground: '#1a1412',
+      sunDir: [0.55, 0.24, -0.79],
+      sunColor: '#ffbe82',
+      sunIntensity: 1.05,
+      cloudColor: '#8f6c5a',
+      cloudDensity: 0.62,
+      starIntensity: 0.08,
+      riftColor: '#ff7a3a',
+      riftIntensity: 0.34,
+    },
+    fogColor: '#4c3228',
+    fogDensity: 0.0072,
+    hemiSky: 0xdca88e,
+    hemiGround: 0x2d2422,
+    hemiIntensity: 1.15,
+    sunColor: 0xffcfa0,
     sunIntensity: 2.55,
-    rimColor: 0xff6b2e,
+    rimColor: 0xd96b38,
     weather: 'embers',
     gravityScale: 1.0,
     hazardKind: 'meteors',
     envLabel: 'SUIT INTEGRITY',
     bossName: 'COLOSSAL SYMBIOTE BEHEMOTH',
-    bossTint: 0xff2e5b,
+    bossTint: 0xe62e54,
     bossScale: 1.0,
     accentHex: 0xff8a2b,
   },
   whiteout: {
-    skyZenith: '#15314d',
-    skyHorizon: '#98cbe8',
-    skyGround: '#243c52',
-    fogColor: '#6ca0c2',
-    fogDensity: 0.0105,
-    hemiSky: 0xd9f2ff,
-    hemiGround: 0x3b5975,
-    hemiIntensity: 1.55,
-    sunColor: 0xeaf7ff,
-    sunIntensity: 2.2,
-    rimColor: 0x62d6ff,
+    skyZenith: '#203c58',
+    skyHorizon: '#a8cbe0',
+    skyGround: '#32485c',
+    sky: {
+      zenith: '#203c58',
+      horizon: '#a8cbe0',
+      ground: '#32485c',
+      sunDir: [-0.4, 0.28, -0.87],
+      sunColor: '#f2f7ff',
+      sunIntensity: 0.85,
+      cloudColor: '#d2e2ee',
+      cloudDensity: 0.68,
+      starIntensity: 0.05,
+      riftColor: '#66d6ff',
+      riftIntensity: 0.32,
+    },
+    fogColor: '#8cb3cc',
+    fogDensity: 0.0095,
+    hemiSky: 0xd6ecfa,
+    hemiGround: 0x455c72,
+    hemiIntensity: 1.38,
+    sunColor: 0xedf6ff,
+    sunIntensity: 2.25,
+    rimColor: 0x62b8e0,
     weather: 'snow',
     gravityScale: 1.0,
     hazardKind: 'blizzard',
@@ -150,17 +185,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0x7cd8ff,
   },
   inferno: {
-    skyZenith: '#200a08',
-    skyHorizon: '#a83010',
-    skyGround: '#1c0805',
-    fogColor: '#591c0e',
-    fogDensity: 0.009,
-    hemiSky: 0xff8c5a,
-    hemiGround: 0x38120c,
-    hemiIntensity: 1.35,
-    sunColor: 0xffa468,
-    sunIntensity: 2.7,
-    rimColor: 0xff3b14,
+    skyZenith: '#1a0e0c',
+    skyHorizon: '#8f3618',
+    skyGround: '#1a0a06',
+    sky: {
+      zenith: '#1a0e0c',
+      horizon: '#8f3618',
+      ground: '#1a0a06',
+      sunDir: [0.3, 0.18, -0.93],
+      sunColor: '#ff7e38',
+      sunIntensity: 0.9,
+      cloudColor: '#5c2d20',
+      cloudDensity: 0.72,
+      starIntensity: 0.02,
+      riftColor: '#ff4818',
+      riftIntensity: 0.4,
+    },
+    fogColor: '#4c2014',
+    fogDensity: 0.0085,
+    hemiSky: 0xde8258,
+    hemiGround: 0x33140e,
+    hemiIntensity: 1.15,
+    sunColor: 0xffa062,
+    sunIntensity: 2.65,
+    rimColor: 0xff4418,
     weather: 'embers',
     gravityScale: 1.0,
     hazardKind: 'volcano',
@@ -171,17 +219,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0xff4824,
   },
   drowning: {
-    skyZenith: '#051a30',
-    skyHorizon: '#16658c',
-    skyGround: '#041320',
-    fogColor: '#0e4969',
-    fogDensity: 0.011,
-    hemiSky: 0x5ed4ff,
-    hemiGround: 0x0d2b40,
-    hemiIntensity: 1.45,
+    skyZenith: '#072238',
+    skyHorizon: '#1c637e',
+    skyGround: '#051521',
+    sky: {
+      zenith: '#072238',
+      horizon: '#1c637e',
+      ground: '#051521',
+      sunDir: [0.15, 0.88, -0.45],
+      sunColor: '#88f0ff',
+      sunIntensity: 1.1,
+      cloudColor: '#2a7b96',
+      cloudDensity: 0.42,
+      starIntensity: 0.0,
+      riftColor: '#36e0d2',
+      riftIntensity: 0.25,
+    },
+    fogColor: '#134962',
+    fogDensity: 0.0102,
+    hemiSky: 0x6ecbe0,
+    hemiGround: 0x102c3d,
+    hemiIntensity: 1.25,
     sunColor: 0x8be9ff,
-    sunIntensity: 2.0,
-    rimColor: 0x26f7d2,
+    sunIntensity: 2.1,
+    rimColor: 0x26d8c4,
     weather: 'bubbles',
     gravityScale: 0.62,
     hazardKind: 'oxygen',
@@ -192,17 +253,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0x26a8ff,
   },
   voidfall: {
-    skyZenith: '#09061a',
-    skyHorizon: '#3c1e6e',
-    skyGround: '#070412',
-    fogColor: '#241447',
-    fogDensity: 0.0075,
-    hemiSky: 0xc292ff,
-    hemiGround: 0x1c1238,
-    hemiIntensity: 1.35,
-    sunColor: 0xe6d4ff,
-    sunIntensity: 2.3,
-    rimColor: 0xb64cff,
+    skyZenith: '#090718',
+    skyHorizon: '#311d58',
+    skyGround: '#070512',
+    sky: {
+      zenith: '#090718',
+      horizon: '#311d58',
+      ground: '#070512',
+      sunDir: [-0.35, 0.52, -0.78],
+      sunColor: '#d4b8ff',
+      sunIntensity: 0.72,
+      cloudColor: '#3a2264',
+      cloudDensity: 0.16,
+      starIntensity: 0.92,
+      riftColor: '#b64cff',
+      riftIntensity: 0.58,
+    },
+    fogColor: '#21153e',
+    fogDensity: 0.0068,
+    hemiSky: 0xa886e0,
+    hemiGround: 0x1a1230,
+    hemiIntensity: 1.2,
+    sunColor: 0xe2d0ff,
+    sunIntensity: 2.25,
+    rimColor: 0xa04cff,
     weather: 'cosmic',
     gravityScale: 0.56,
     hazardKind: 'void_rifts',
@@ -213,17 +287,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0xb64cff,
   },
   extinction: {
-    skyZenith: '#0b211a',
-    skyHorizon: '#2a6b4e',
-    skyGround: '#0c1c14',
-    fogColor: '#1b4736',
-    fogDensity: 0.0092,
-    hemiSky: 0x7effbf,
-    hemiGround: 0x1d3324,
-    hemiIntensity: 1.4,
-    sunColor: 0xc8ffde,
-    sunIntensity: 2.25,
-    rimColor: 0x32f59b,
+    skyZenith: '#10241b',
+    skyHorizon: '#3c6e50',
+    skyGround: '#0e1a13',
+    sky: {
+      zenith: '#10241b',
+      horizon: '#3c6e50',
+      ground: '#0e1a13',
+      sunDir: [0.42, 0.48, -0.77],
+      sunColor: '#e4f7b8',
+      sunIntensity: 0.95,
+      cloudColor: '#699476',
+      cloudDensity: 0.52,
+      starIntensity: 0.06,
+      riftColor: '#32f59b',
+      riftIntensity: 0.28,
+    },
+    fogColor: '#224534',
+    fogDensity: 0.0082,
+    hemiSky: 0x9ce2b4,
+    hemiGround: 0x1f3022,
+    hemiIntensity: 1.28,
+    sunColor: 0xd8f5c8,
+    sunIntensity: 2.35,
+    rimColor: 0x36d688,
     weather: 'spores',
     gravityScale: 1.0,
     hazardKind: 'spores',
@@ -234,17 +321,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0x32f59b,
   },
   warfront: {
-    skyZenith: '#1c1f24',
-    skyHorizon: '#78694c',
+    skyZenith: '#1e2126',
+    skyHorizon: '#6e6450',
     skyGround: '#1a1814',
-    fogColor: '#4f483a',
-    fogDensity: 0.0085,
-    hemiSky: 0xe6d8b8,
-    hemiGround: 0x2e2a22,
-    hemiIntensity: 1.35,
-    sunColor: 0xffe4b5,
-    sunIntensity: 2.5,
-    rimColor: 0xe8c454,
+    sky: {
+      zenith: '#1e2126',
+      horizon: '#6e6450',
+      ground: '#1a1814',
+      sunDir: [-0.52, 0.25, -0.82],
+      sunColor: '#ffdca8',
+      sunIntensity: 0.8,
+      cloudColor: '#6b6458',
+      cloudDensity: 0.72,
+      starIntensity: 0.04,
+      riftColor: '#d4ae48',
+      riftIntensity: 0.16,
+    },
+    fogColor: '#4a453b',
+    fogDensity: 0.008,
+    hemiSky: 0xcfc4ac,
+    hemiGround: 0x2c2821,
+    hemiIntensity: 1.2,
+    sunColor: 0xffe0b2,
+    sunIntensity: 2.4,
+    rimColor: 0xd8b24c,
     weather: 'embers',
     gravityScale: 1.0,
     hazardKind: 'artillery',
@@ -255,17 +355,30 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
     accentHex: 0xe8c454,
   },
   singularity: {
-    skyZenith: '#090914',
-    skyHorizon: '#2a1640',
-    skyGround: '#080810',
-    fogColor: '#161129',
-    fogDensity: 0.0078,
-    hemiSky: 0x8ca8ff,
-    hemiGround: 0x1d142e,
-    hemiIntensity: 1.4,
-    sunColor: 0xd4e4ff,
+    skyZenith: '#0a0b16',
+    skyHorizon: '#24193a',
+    skyGround: '#080912',
+    sky: {
+      zenith: '#0a0b16',
+      horizon: '#24193a',
+      ground: '#080912',
+      sunDir: [0.0, 0.32, -0.95],
+      sunColor: '#c2d8ff',
+      sunIntensity: 0.65,
+      cloudColor: '#282042',
+      cloudDensity: 0.18,
+      starIntensity: 0.85,
+      riftColor: '#ff3b7d',
+      riftIntensity: 0.45,
+    },
+    fogColor: '#161329',
+    fogDensity: 0.007,
+    hemiSky: 0x8ea4dc,
+    hemiGround: 0x1a152b,
+    hemiIntensity: 1.22,
+    sunColor: 0xd0e2ff,
     sunIntensity: 2.35,
-    rimColor: 0xff3b7d,
+    rimColor: 0xe03b72,
     weather: 'data',
     gravityScale: 0.88,
     hazardKind: 'lasers',
@@ -277,72 +390,10 @@ export const DIMENSION_ATMOSPHERES: Record<PlayableDimensionId, WorldAtmosphereC
   },
 };
 
-function makeProceduralGroundTexture(worldId: PlayableDimensionId): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  const palettes: Record<PlayableDimensionId, { bg: string; crack: string; accent: string }> = {
-    impact: { bg: '#302420', crack: '#19110f', accent: '#d94c1a' },
-    whiteout: { bg: '#c8e4f5', crack: '#7ea8c4', accent: '#eaf8ff' },
-    inferno: { bg: '#211514', crack: '#ff4818', accent: '#ff9030' },
-    drowning: { bg: '#113a4f', crack: '#0a2533', accent: '#2ee3d4' },
-    voidfall: { bg: '#19122e', crack: '#5c2aa8', accent: '#c07aff' },
-    extinction: { bg: '#1c3322', crack: '#112116', accent: '#36e08b' },
-    warfront: { bg: '#38342d', crack: '#221f1a', accent: '#a89158' },
-    singularity: { bg: '#121424', crack: '#24294a', accent: '#ff3b7d' },
-  };
-  const pal = palettes[worldId];
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Surface noise & tactical tiles
-  ctx.strokeStyle = pal.crack;
-  ctx.lineWidth = 3;
-  if (worldId === 'singularity' || worldId === 'warfront') {
-    for (let i = 0; i <= 256; i += 64) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, 256);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(256, i);
-      ctx.stroke();
-    }
-  } else {
-    for (let i = 0; i < 24; i++) {
-      ctx.beginPath();
-      const x = (i * 47) % 256;
-      const y = (i * 83) % 256;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + 28, y + ((i % 3) - 1) * 24);
-      ctx.lineTo(x + 54, y + ((i % 2) ? 18 : -16));
-      ctx.stroke();
-    }
-  }
-
-  ctx.fillStyle = pal.accent;
-  ctx.globalAlpha = 0.28;
-  for (let i = 0; i < 42; i++) {
-    const x = (i * 61 + 13) % 256;
-    const y = (i * 37 + 29) % 256;
-    ctx.fillRect(x, y, 4 + (i % 6), 4 + (i % 4));
-  }
-  ctx.globalAlpha = 1;
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
-  return tex;
-}
-
 export function createDimensionWorld(
   worldId: PlayableDimensionId,
-  assets: LoadedAssets
+  assets: LoadedAssets,
+  mats?: ArchitecturalMaterials
 ): DimensionWorldContext {
   const atmosphere = DIMENSION_ATMOSPHERES[worldId];
   const group = new THREE.Group();
@@ -360,194 +411,357 @@ export function createDimensionWorld(
   const loreTerminals: WorldLoreTerminal[] = [];
   const salvageCaches: WorldSalvageCache[] = [];
   const purgeNodes: WorldPurgeNode[] = [];
+  const volMaterials: THREE.ShaderMaterial[] = [];
+  const floatingMonoliths: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
+
+  const getGroundY = (x: number, z: number): number => sampleWorldTerrainHeight(worldId, x, z);
+
   const arenaHalfSize = 68;
-  const craterCenter = new THREE.Vector3(0, 0, 0);
-  const spawnPos = new THREE.Vector3(0, 0, 44);
-  const extractionPos = new THREE.Vector3(0, 0, -54);
+  const craterCenter = new THREE.Vector3(0, getGroundY(0, 0), 0);
+  const spawnPos = new THREE.Vector3(0, getGroundY(0, 44), 44);
+  const extractionPos = new THREE.Vector3(0, getGroundY(0, -54), -54);
   let extractionActive = false;
   let cureCratePos: THREE.Vector3 | null = null;
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // Ground Plane
-  const groundTex =
-    worldId === 'impact' ? assets.textures.impactGround : makeProceduralGroundTexture(worldId);
-  if (worldId !== 'impact') disposables.push(groundTex);
+  // =========================================================================
+  // 1. REAL 3D SCULPTED HEIGHTFIELD TERRAIN WITH PROCEDURAL PBR NORMAL/ROUGHNESS MAPS
+  // =========================================================================
+  const biomeTerrain = createBiomeTerrainMaterial(worldId, assets);
+  disposables.push(...biomeTerrain.disposables);
+  const sculpted = buildSculptedTerrainMesh(worldId, biomeTerrain.material);
+  group.add(sculpted.mesh);
+  disposables.push(sculpted.geometry);
 
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    color: 0xffffff,
-    roughness: worldId === 'whiteout' ? 0.35 : worldId === 'singularity' ? 0.3 : 0.78,
-    metalness: worldId === 'singularity' ? 0.55 : 0.16,
-  });
-  const groundGeo = new THREE.PlaneGeometry(200, 200);
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  group.add(ground);
-  disposables.push(groundGeo, groundMat);
+  // Fallback architectural materials when called without shared library
+  const concreteMat =
+    mats?.weatheredConcrete ??
+    new THREE.MeshStandardMaterial({ color: 0x62666c, roughness: 0.88, metalness: 0.08 });
+  const steelMat =
+    mats?.structuralSteel ??
+    new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.5, metalness: 0.72 });
+  const gunmetalMat =
+    mats?.brushedGunmetal ??
+    new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.4, metalness: 0.78 });
+  const facadeMat =
+    mats?.facadePbr ??
+    new THREE.MeshStandardMaterial({ map: assets.textures.buildingFacade, roughness: 0.7, metalness: 0.35 });
+  const hazardMat =
+    mats?.hazardStripe ??
+    new THREE.MeshStandardMaterial({ color: 0xc49624, roughness: 0.65, metalness: 0.2 });
+  const glassMat =
+    mats?.architectGlass ??
+    new THREE.MeshStandardMaterial({ color: 0x7cb4cc, roughness: 0.12, transparent: true, opacity: 0.34 });
+  if (!mats) disposables.push(concreteMat, steelMat, gunmetalMat, facadeMat, hazardMat, glassMat);
 
-  // Central Biome Landmark / Boss Arena Focus
-  const centerRimMat = new THREE.MeshStandardMaterial({
-    color: 0x1e222a,
-    roughness: 0.72,
-    metalness: 0.35,
-  });
-  const centerCoreMat = new THREE.MeshStandardMaterial({
-    color: atmosphere.accentHex,
-    emissive: atmosphere.accentHex,
-    emissiveIntensity: 1.75,
-    roughness: 0.25,
-  });
-  const centerRim = new THREE.Mesh(new THREE.TorusGeometry(10.5, 1.25, 10, 32), centerRimMat);
-  centerRim.rotation.x = Math.PI / 2;
-  centerRim.position.y = 0.18;
-  const centerCore = new THREE.Mesh(new THREE.CircleGeometry(9.4, 28), centerCoreMat);
-  centerCore.rotation.x = -Math.PI / 2;
-  centerCore.position.y = 0.04;
-  group.add(centerRim, centerCore);
-  disposables.push(centerRimMat, centerCoreMat);
-
-  // Biome-Specific Composite 3D Architecture & Environmental Storytelling
-  const bldMat = new THREE.MeshStandardMaterial({
-    map: assets.textures.buildingFacade,
-    color:
-      worldId === 'whiteout'
-        ? 0xbce6ff
-        : worldId === 'inferno'
-          ? 0x8f5548
-          : worldId === 'drowning'
-            ? 0x529cb8
-            : worldId === 'voidfall'
-              ? 0x7b5aa8
-              : worldId === 'extinction'
-                ? 0x5c8c68
-                : worldId === 'warfront'
-                  ? 0xa89b7e
-                  : worldId === 'singularity'
-                    ? 0x62739e
-                    : 0xffffff,
-    roughness: worldId === 'whiteout' ? 0.28 : 0.58,
-    metalness: worldId === 'singularity' ? 0.72 : 0.4,
-  });
   const trimMat = new THREE.MeshStandardMaterial({
     color: atmosphere.accentHex,
     emissive: atmosphere.accentHex,
-    emissiveIntensity: 1.5,
-    roughness: 0.22,
+    emissiveIntensity: 1.05,
+    roughness: 0.28,
   });
-  disposables.push(bldMat, trimMat);
+  disposables.push(trimMat);
 
+  // =========================================================================
+  // 2. CENTRAL BOSS ARENA FOCUS — GROUNDED PER-WORLD ARCHITECTURE
+  // =========================================================================
+  const centerY = getGroundY(0, 0);
+  const centerRim = new THREE.Mesh(new THREE.TorusGeometry(10.6, 1.15, 10, 36), concreteMat);
+  centerRim.rotation.x = Math.PI / 2;
+  centerRim.position.y = centerY + 0.18;
+  centerRim.receiveShadow = true;
+  const centerCoreMat = new THREE.MeshStandardMaterial({
+    color: worldId === 'whiteout' ? 0x9cd8f5 : atmosphere.accentHex,
+    emissive: atmosphere.accentHex,
+    emissiveIntensity: worldId === 'inferno' ? 1.55 : 0.85,
+    roughness: 0.32,
+    metalness: 0.25,
+  });
+  const centerCore = new THREE.Mesh(new THREE.CircleGeometry(9.5, 32), centerCoreMat);
+  centerCore.rotation.x = -Math.PI / 2;
+  centerCore.position.y = centerY + 0.06;
+  group.add(centerRim, centerCore);
+  disposables.push(centerCoreMat);
+
+  // =========================================================================
+  // 3. BESPOKE PER-WORLD CIVILIZATION ARCHITECTURE & LANDMARKS (8 UNIQUE WORLDS!)
+  // =========================================================================
   const structureLayouts: Array<{ x: number; z: number; w: number; h: number; d: number; tilt: number; rotY: number }> = [
-    { x: -23, z: -6, w: 6.5, h: 18, d: 6.5, tilt: 0.12, rotY: 0.3 },
-    { x: 24, z: -4, w: 7, h: 22, d: 6, tilt: -0.1, rotY: -0.4 },
-    { x: -18, z: -32, w: 7, h: 24, d: 7, tilt: 0.08, rotY: 0.2 },
-    { x: 20, z: -34, w: 6.5, h: 20, d: 6.5, tilt: -0.12, rotY: 0.5 },
-    { x: -28, z: 24, w: 7, h: 16, d: 6, tilt: 0.08, rotY: -0.2 },
-    { x: 28, z: 26, w: 7, h: 19, d: 6.5, tilt: -0.09, rotY: 0.15 },
-    { x: -56, z: -46, w: 12, h: 40, d: 12, tilt: 0.1, rotY: 0.2 },
-    { x: -24, z: -62, w: 14, h: 46, d: 11, tilt: 0.12, rotY: 0.1 },
-    { x: 18, z: -64, w: 12, h: 42, d: 12, tilt: -0.1, rotY: -0.25 },
-    { x: 54, z: -48, w: 13, h: 48, d: 12, tilt: -0.13, rotY: 0.35 },
-    { x: -62, z: 2, w: 11, h: 36, d: 13, tilt: 0.07, rotY: -0.15 },
-    { x: 62, z: 4, w: 12, h: 44, d: 12, tilt: -0.08, rotY: 0.22 },
-    { x: -54, z: 50, w: 12, h: 34, d: 11, tilt: -0.1, rotY: 0.4 },
-    { x: 52, z: 52, w: 13, h: 38, d: 12, tilt: 0.09, rotY: -0.3 },
+    { x: -24, z: -6, w: 7, h: 19, d: 7, tilt: 0.12, rotY: 0.3 },
+    { x: 25, z: -4, w: 7.5, h: 23, d: 6.5, tilt: -0.1, rotY: -0.4 },
+    { x: -19, z: -32, w: 7.5, h: 25, d: 7.5, tilt: 0.08, rotY: 0.2 },
+    { x: 21, z: -34, w: 7, h: 21, d: 7, tilt: -0.12, rotY: 0.5 },
+    { x: -29, z: 24, w: 7.5, h: 17, d: 6.5, tilt: 0.08, rotY: -0.2 },
+    { x: 29, z: 26, w: 7.5, h: 20, d: 7, tilt: -0.09, rotY: 0.15 },
+    { x: -56, z: -46, w: 13, h: 42, d: 13, tilt: 0.1, rotY: 0.2 },
+    { x: -24, z: -62, w: 15, h: 48, d: 12, tilt: 0.12, rotY: 0.1 },
+    { x: 18, z: -64, w: 13, h: 44, d: 13, tilt: -0.1, rotY: -0.25 },
+    { x: 54, z: -48, w: 14, h: 50, d: 13, tilt: -0.13, rotY: 0.35 },
+    { x: -62, z: 2, w: 12, h: 38, d: 14, tilt: 0.07, rotY: -0.15 },
+    { x: 62, z: 4, w: 13, h: 46, d: 13, tilt: -0.08, rotY: 0.22 },
+    { x: -54, z: 50, w: 13, h: 36, d: 12, tilt: -0.1, rotY: 0.4 },
+    { x: 52, z: 52, w: 14, h: 40, d: 13, tilt: 0.09, rotY: -0.3 },
   ];
+
+  // Biome-specific bespoke materials
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xaeddf5,
+    emissive: 0x1c5478,
+    emissiveIntensity: 0.28,
+    roughness: 0.14,
+    metalness: 0.18,
+  });
+  const basaltMat = new THREE.MeshStandardMaterial({
+    color: 0x26201f,
+    roughness: 0.88,
+    metalness: 0.14,
+  });
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 0.92, metalness: 0.04 });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: 0x21593c,
+    emissive: 0x1a8f58,
+    emissiveIntensity: 0.35,
+    roughness: 0.55,
+  });
+  disposables.push(iceMat, basaltMat, barkMat, canopyMat);
 
   for (let idx = 0; idx < structureLayouts.length; idx++) {
     const b = structureLayouts[idx];
+    const gy = getGroundY(b.x, b.z);
     const sGroup = new THREE.Group();
-    sGroup.position.set(b.x, 0, b.z);
+    sGroup.position.set(b.x, gy - 0.5, b.z);
     sGroup.rotation.y = b.rotY;
 
-    if (worldId === 'whiteout' && idx % 2 === 0) {
-      // Composite Glacial Crystal Spire
-      const iceMat = new THREE.MeshStandardMaterial({
-        color: 0x9ce3ff,
-        emissive: 0x1a6894,
-        emissiveIntensity: 0.45,
-        roughness: 0.14,
-        metalness: 0.25,
-      });
-      const mainSpire = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.65, b.h, 6), iceMat);
-      mainSpire.position.y = b.h * 0.5;
-      const sideShard = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.4, b.h * 0.55, 5), iceMat);
-      sideShard.position.set(b.w * 0.35, b.h * 0.28, 0);
-      sideShard.rotation.z = -0.35;
-      sGroup.add(mainSpire, sideShard);
-      disposables.push(iceMat);
-    } else if (worldId === 'extinction' && idx % 2 === 0) {
-      // Composite Alien Bioluminescent Canopy Tree
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 0.88, metalness: 0.05 });
-      const canopyMat = new THREE.MeshStandardMaterial({
-        color: 0x1c7548,
-        emissive: 0x22d682,
-        emissiveIntensity: 0.7,
-        roughness: 0.4,
-      });
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, b.h * 0.65, 8), trunkMat);
-      trunk.position.y = b.h * 0.32;
-      const cap1 = new THREE.Mesh(new THREE.DodecahedronGeometry(b.w * 0.65, 0), canopyMat);
-      cap1.position.y = b.h * 0.68;
-      cap1.scale.set(1.2, 0.62, 1.2);
-      const pod = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 10), trimMat);
-      pod.position.set(1.8, b.h * 0.56, 0);
-      sGroup.add(trunk, cap1, pod);
-      disposables.push(trunkMat, canopyMat);
-    } else if (worldId === 'voidfall') {
-      // Floating Inverted Monolith with underside crystal
-      const floatY = 3.2 + (idx % 3) * 2.2;
-      const block = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h * 0.75, b.d), bldMat);
-      block.position.y = floatY + b.h * 0.38;
-      block.rotation.set(b.tilt, 0, -b.tilt);
-      const crystal = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.45, 4.5, 5), trimMat);
-      crystal.rotation.x = Math.PI;
-      crystal.position.y = floatY - 1.8;
-      sGroup.add(block, crystal);
-    } else {
-      // Composite Futuristic Structure with Trim & Crown
-      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), bldMat);
-      body.position.y = b.h * 0.45;
-      body.rotation.set(worldId === 'singularity' || worldId === 'warfront' ? 0 : b.tilt, 0, b.tilt * 0.6);
-      body.castShadow = Math.hypot(b.x, b.z) < 42;
+    if (worldId === 'impact') {
+      // Shattered Brutalist Skyscraper Ruins + Broken Highway Overpass Piers
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), facadeMat);
+      body.position.y = b.h * 0.44;
+      body.rotation.set(b.tilt * 1.1, 0, b.tilt * 0.8);
+      body.castShadow = idx < 6;
       body.receiveShadow = true;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.35, 0.55, b.d + 0.35), trimMat);
-      band.position.y = b.h * 0.72;
-      sGroup.add(body, band);
+      sGroup.add(body);
+      // Exposed jagged rebar girders protruding from top fracture
+      for (let g = 0; g < 3; g++) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.5, 0.32), steelMat);
+        beam.position.set((g - 1) * 1.4, b.h * 0.88, 0);
+        beam.rotation.set(0.35, 0, (g - 1) * 0.25);
+        sGroup.add(beam);
+      }
+      if (idx === 0 || idx === 1) {
+        // Broken highway viaduct deck jutting out dramatically
+        const roadSlab = new THREE.Mesh(new THREE.BoxGeometry(14, 1.1, 6.2), concreteMat);
+        roadSlab.position.set(idx === 0 ? 5.5 : -5.5, 5.2, 0);
+        roadSlab.rotation.z = idx === 0 ? -0.26 : 0.26;
+        roadSlab.castShadow = true;
+        sGroup.add(roadSlab);
+      }
+    } else if (worldId === 'whiteout') {
+      if (idx % 2 === 0) {
+        // Faceted Glacial Ice Monoliths catching arctic sun
+        const mainSpire = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.65, b.h, 6), iceMat);
+        mainSpire.position.y = b.h * 0.5;
+        mainSpire.castShadow = idx < 6;
+        const sideShard = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.42, b.h * 0.58, 5), iceMat);
+        sideShard.position.set(b.w * 0.38, b.h * 0.28, 0.8);
+        sideShard.rotation.z = -0.32;
+        sGroup.add(mainSpire, sideShard);
+      } else {
+        // Half-buried Arctic Research Outpost Quonset Modules & Comms Masts
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(b.w * 1.15, b.h * 0.48, b.d), gunmetalMat);
+        pod.position.y = b.h * 0.22;
+        pod.rotation.z = 0.08;
+        pod.castShadow = idx < 6;
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, b.h * 0.6, 6), steelMat);
+        mast.position.set(0, b.h * 0.58, 0);
+        const beacon = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.6, 0.45, 0.45), trimMat);
+        beacon.position.set(0, b.h * 0.46, b.d * 0.51);
+        sGroup.add(pod, mast, beacon);
+      }
+    } else if (worldId === 'inferno') {
+      // Jagged Basalt Volcanic Spires + Scorched Geothermal Refinery Towers
+      if (idx % 2 === 0) {
+        const rock = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.68, b.h, 7), basaltMat);
+        rock.position.y = b.h * 0.46;
+        rock.castShadow = idx < 6;
+        const fissure = new THREE.Mesh(new THREE.BoxGeometry(0.42, b.h * 0.72, b.d * 0.75), trimMat);
+        fissure.position.y = b.h * 0.36;
+        sGroup.add(rock, fissure);
+      } else {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(b.w * 0.45, b.w * 0.6, b.h * 0.8, 10), steelMat);
+        tower.position.y = b.h * 0.4;
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(b.w * 0.52, 0.35, 8, 16), hazardMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.y = b.h * 0.62;
+        sGroup.add(tower, collar);
+      }
+    } else if (worldId === 'drowning') {
+      // Flooded Skyscraper Ruins & Shattered Underwater Bio-Domes
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), facadeMat);
+      tower.position.y = b.h * 0.45;
+      tower.rotation.set(b.tilt * 0.7, 0, -b.tilt * 0.6);
+      const coralCollar = new THREE.Mesh(new THREE.DodecahedronGeometry(b.w * 0.52, 0), trimMat);
+      coralCollar.position.set(b.w * 0.35, 2.2, b.d * 0.35);
+      coralCollar.scale.set(1, 0.55, 1);
+      sGroup.add(tower, coralCollar);
+      if (idx < 4) {
+        // Volumetric turquoise ocean sunbeams filtering from above!
+        const shaftMat = createVolumetricLightMaterial(0x4ee6ff, 0.14);
+        volMaterials.push(shaftMat);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 6.2, 48, 16, 1, true), shaftMat);
+        shaft.position.set(b.x * 0.55, 24, b.z * 0.55);
+        shaft.rotation.z = 0.18;
+        group.add(shaft);
+      }
+    } else if (worldId === 'voidfall') {
+      // Physically Floating Fractured City Monoliths & Downward Crystal Roots!
+      const floatY = 3.8 + (idx % 3) * 2.5;
+      const monoG = new THREE.Group();
+      const block = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h * 0.7, b.d), gunmetalMat);
+      block.position.y = b.h * 0.35;
+      block.rotation.set(b.tilt, 0, -b.tilt);
+      const crystal = new THREE.Mesh(new THREE.ConeGeometry(b.w * 0.45, 5.2, 5), trimMat);
+      crystal.rotation.x = Math.PI;
+      crystal.position.y = -2.2;
+      monoG.add(block, crystal);
+      monoG.position.y = floatY;
+      sGroup.add(monoG);
+      floatingMonoliths.push({ mesh: monoG, baseY: floatY, phase: idx * 0.9 });
+    } else if (worldId === 'extinction') {
+      if (idx % 2 === 0) {
+        // Colossal Bioluminescent Alien Canopy Trees with Gnarled Roots
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 2.4, b.h * 0.68, 8), barkMat);
+        trunk.position.y = b.h * 0.34;
+        trunk.castShadow = idx < 6;
+        const cap1 = new THREE.Mesh(new THREE.DodecahedronGeometry(b.w * 0.78, 0), canopyMat);
+        cap1.position.y = b.h * 0.72;
+        cap1.scale.set(1.35, 0.52, 1.35);
+        const pod = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 10), trimMat);
+        pod.position.set(2.0, b.h * 0.56, 0.8);
+        sGroup.add(trunk, cap1, pod);
+      } else {
+        // Overgrown Ruined Bio-Research Glass Lab Pavilion
+        const labWall = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h * 0.55, b.d), concreteMat);
+        labWall.position.y = b.h * 0.27;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(b.w * 0.52, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), glassMat);
+        dome.position.y = b.h * 0.54;
+        const vine = new THREE.Mesh(new THREE.TorusGeometry(b.w * 0.55, 0.45, 6, 16, Math.PI * 1.1), canopyMat);
+        vine.position.y = b.h * 0.42;
+        vine.rotation.y = 0.6;
+        sGroup.add(labWall, dome, vine);
+      }
+    } else if (worldId === 'warfront') {
+      // Reinforced Military Concrete Pillbox Bunkers, Watchtowers & Volumetric Searchlights!
+      if (idx < 6) {
+        const bunker = new THREE.Mesh(new THREE.BoxGeometry(b.w * 1.25, 6.2, b.d * 1.1), concreteMat);
+        bunker.position.y = 3.1;
+        bunker.castShadow = true;
+        bunker.receiveShadow = true;
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(b.w * 1.28, 0.65, b.d * 1.14), hazardMat);
+        stripe.position.y = 5.4;
+        const turret = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 1.6, 8), gunmetalMat);
+        turret.position.y = 7.0;
+        sGroup.add(bunker, stripe, turret);
+        if (idx < 2) {
+          const searchMat = createVolumetricLightMaterial(0xffe0a4, 0.14);
+          volMaterials.push(searchMat);
+          const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 4.8, 34, 14, 1, true), searchMat);
+          beam.position.set(0, 22, 10);
+          beam.rotation.x = 0.55;
+          sGroup.add(beam);
+        }
+      } else {
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), facadeMat);
+        tower.position.y = b.h * 0.45;
+        sGroup.add(tower);
+      }
+    } else {
+      // SINGULARITY: Monumental Dark-Chrome Brutalist Quantum Obelisks with disciplined recessed slits
+      const obelisk = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.9, b.h, b.d * 0.9), gunmetalMat);
+      obelisk.position.y = b.h * 0.5;
+      obelisk.castShadow = idx < 6;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.65, 2.5, b.d * 0.65), steelMat);
+      cap.position.y = b.h + 1.25;
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.28, b.h * 0.85, b.d * 0.94), trimMat);
+      slit.position.y = b.h * 0.5;
+      sGroup.add(obelisk, cap, slit);
     }
 
     group.add(sGroup);
-    obstacles.push({ x: b.x, z: b.z, radius: Math.max(b.w, b.d) * 0.52, height: b.h });
+    obstacles.push({ x: b.x, z: b.z, radius: Math.max(b.w, b.d) * 0.54, height: gy + b.h });
   }
 
-  // World-Specific Interactive Features
+  // World-Specific Sky Megastructure Silhouette
+  const landmarkMat = new THREE.MeshStandardMaterial({
+    color: worldId === 'singularity' ? 0x36425c : atmosphere.accentHex,
+    emissive: atmosphere.accentHex,
+    emissiveIntensity: 0.48,
+    roughness: 0.35,
+    metalness: 0.65,
+    wireframe: worldId === 'singularity' || worldId === 'voidfall',
+  });
+  const skyLandmark = new THREE.Group();
+  if (worldId === 'impact' || worldId === 'voidfall') {
+    const brokenRing = new THREE.Mesh(new THREE.TorusGeometry(54, 2.1, 8, 36, Math.PI * 1.3), landmarkMat);
+    brokenRing.position.set(0, 44, -26);
+    brokenRing.rotation.set(0.52, 0.3, 0.38);
+    skyLandmark.add(brokenRing);
+  } else if (worldId === 'whiteout') {
+    const iceArch = new THREE.Mesh(new THREE.TorusGeometry(42, 2.6, 6, 20, Math.PI), iceMat);
+    iceArch.position.set(0, 2, -56);
+    skyLandmark.add(iceArch);
+  } else if (worldId === 'inferno') {
+    const calderaCone = new THREE.Mesh(new THREE.ConeGeometry(34, 42, 8, 1, true), basaltMat);
+    calderaCone.position.set(0, 18, -82);
+    skyLandmark.add(calderaCone);
+  } else if (worldId === 'drowning') {
+    for (let j = 0; j < 4; j++) {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(6.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), glassMat);
+      dome.position.set((j - 1.5) * 28, 28 + (j % 2) * 6, -38);
+      skyLandmark.add(dome);
+    }
+  } else if (worldId === 'extinction') {
+    for (let j = 0; j < 3; j++) {
+      const tendril = new THREE.Mesh(new THREE.TorusGeometry(28 + j * 8, 1.1, 6, 22, Math.PI * 0.85), barkMat);
+      tendril.position.set((j - 1) * 24, 6, -48);
+      tendril.rotation.z = j * 0.3 - 0.3;
+      skyLandmark.add(tendril);
+    }
+  } else if (worldId === 'warfront') {
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(46, 10, 14), gunmetalMat);
+    hull.position.set(-18, 22, -70);
+    hull.rotation.set(0.18, 0.35, -0.24);
+    skyLandmark.add(hull);
+  } else if (worldId === 'singularity') {
+    const hyper = new THREE.Mesh(new THREE.OctahedronGeometry(15, 0), landmarkMat);
+    hyper.position.set(0, 40, -28);
+    skyLandmark.add(hyper);
+  }
+  group.add(skyLandmark);
+  disposables.push(landmarkMat);
+
+  // World-Specific Interactive Features (Elevated Platforms, Jump Pads, Lasers, Lava Channels)
   if (worldId === 'voidfall' || worldId === 'drowning' || worldId === 'singularity') {
-    // Elevated Walkable Platforms + Jump Pads!
-    const platMat = new THREE.MeshStandardMaterial({
-      color: 0x222c44,
-      emissive: atmosphere.accentHex,
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-      metalness: 0.65,
-    });
     const padCoords = [
       { x: -16, z: 10 },
       { x: 16, z: 10 },
       { x: 0, z: 22 },
     ];
     for (const pc of padCoords) {
+      const gy = getGroundY(pc.x, pc.z);
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.32, 16), trimMat);
-      pad.position.set(pc.x, 0.16, pc.z);
+      pad.position.set(pc.x, gy + 0.16, pc.z);
       group.add(pad);
-      jumpPads.push({ pos: new THREE.Vector3(pc.x, 0, pc.z), radius: 2.3, boostY: 18.5 });
+      jumpPads.push({ pos: new THREE.Vector3(pc.x, gy, pc.z), radius: 2.3, boostY: 18.5 });
     }
     const platCoords = [
       { x: -14, y: 4.5, z: -18 },
       { x: 14, y: 4.5, z: -18 },
     ];
     for (const pl of platCoords) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.8, 7.5), platMat);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.8, 7.5), gunmetalMat);
       mesh.position.set(pl.x, pl.y, pl.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       group.add(mesh);
       platforms.push({
         mesh,
@@ -559,19 +773,13 @@ export function createDimensionWorld(
         ttl: 99999,
       });
     }
-    disposables.push(platMat);
   }
 
   if (worldId === 'singularity') {
-    // Sweeping AI Firewall Laser Beams rotating around central core
-    const laserMat = new THREE.MeshBasicMaterial({
-      color: 0xff2e6b,
-      transparent: true,
-      opacity: 0.82,
-    });
+    const laserMat = new THREE.MeshBasicMaterial({ color: 0xff2e6b, transparent: true, opacity: 0.78 });
     const pivot = new THREE.Group();
-    pivot.position.set(0, 1.15, 0);
-    const beamGeo = new THREE.CylinderGeometry(0.14, 0.14, 24, 8);
+    pivot.position.set(0, centerY + 1.15, 0);
+    const beamGeo = new THREE.CylinderGeometry(0.13, 0.13, 24, 8);
     beamGeo.rotateZ(Math.PI / 2);
     const b1 = new THREE.Mesh(beamGeo, laserMat);
     b1.position.x = 12;
@@ -584,165 +792,120 @@ export function createDimensionWorld(
   }
 
   if (worldId === 'inferno') {
-    // Glowing Lava Fissure Strips
     const lavaMat = new THREE.MeshStandardMaterial({
       color: 0xff420e,
       emissive: 0xff5a14,
-      emissiveIntensity: 2.1,
+      emissiveIntensity: 1.85,
       roughness: 0.25,
     });
     for (let i = 0; i < 4; i++) {
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 42), lavaMat);
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 44), lavaMat);
       strip.rotation.x = -Math.PI / 2;
       strip.rotation.z = (i * Math.PI) / 4;
-      strip.position.y = 0.03;
+      strip.position.y = -0.15;
       group.add(strip);
     }
     disposables.push(lavaMat);
   }
 
-  // World-Specific Sky Megastructure Landmark (distinct silhouette per world!)
-  const landmarkMat = new THREE.MeshStandardMaterial({
-    color: atmosphere.accentHex,
-    emissive: atmosphere.accentHex,
-    emissiveIntensity: 0.9,
-    roughness: 0.3,
-    metalness: 0.6,
-    wireframe: worldId === 'singularity' || worldId === 'voidfall',
-  });
-  const skyLandmark = new THREE.Group();
-  if (worldId === 'impact' || worldId === 'voidfall') {
-    const brokenRing = new THREE.Mesh(new THREE.TorusGeometry(48, 1.8, 8, 36, Math.PI * 1.35), landmarkMat);
-    brokenRing.position.set(0, 42, -25);
-    brokenRing.rotation.set(0.55, 0.3, 0.4);
-    skyLandmark.add(brokenRing);
-  } else if (worldId === 'whiteout') {
-    const iceArch = new THREE.Mesh(new THREE.TorusGeometry(36, 2.2, 6, 20, Math.PI), landmarkMat);
-    iceArch.position.set(0, 2, -52);
-    skyLandmark.add(iceArch);
-  } else if (worldId === 'inferno') {
-    const calderaCone = new THREE.Mesh(new THREE.ConeGeometry(28, 36, 7, 1, true), landmarkMat);
-    calderaCone.position.set(0, 18, -76);
-    skyLandmark.add(calderaCone);
-  } else if (worldId === 'drowning') {
-    for (let j = 0; j < 4; j++) {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(5.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), landmarkMat);
-      dome.position.set((j - 1.5) * 26, 28 + (j % 2) * 6, -34);
-      skyLandmark.add(dome);
-    }
-  } else if (worldId === 'extinction') {
-    for (let j = 0; j < 3; j++) {
-      const tendril = new THREE.Mesh(new THREE.TorusGeometry(26 + j * 8, 0.9, 6, 22, Math.PI * 0.85), landmarkMat);
-      tendril.position.set((j - 1) * 24, 6, -46);
-      tendril.rotation.z = j * 0.3 - 0.3;
-      skyLandmark.add(tendril);
-    }
-  } else if (worldId === 'warfront') {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(44, 9, 14), bldMat);
-    hull.position.set(-18, 22, -68);
-    hull.rotation.set(0.18, 0.35, -0.24);
-    skyLandmark.add(hull);
-  } else if (worldId === 'singularity') {
-    const hyper = new THREE.Mesh(new THREE.OctahedronGeometry(14, 0), landmarkMat);
-    hyper.position.set(0, 38, -28);
-    skyLandmark.add(hyper);
-  }
-  group.add(skyLandmark);
-  disposables.push(landmarkMat);
-
-  // 3 Lore Data Terminals (environmental storytelling & campaign revelations)
+  // =========================================================================
+  // 4. LORE TERMINALS, SALVAGE CACHES, PURGE NODES, EXTRACTION PORTAL, RELAYS & PURIFIERS
+  //    All accurately seated onto sculpted terrain height getGroundY(x, z)!
+  // =========================================================================
   const loreCoords = [
     new THREE.Vector3(-26, 0, 10),
     new THREE.Vector3(26, 0, 8),
     new THREE.Vector3(0, 0, -28),
   ];
-  const lorePedMat = new THREE.MeshStandardMaterial({ color: 0x152232, metalness: 0.75, roughness: 0.3 });
-  const loreCrysGeo = new THREE.OctahedronGeometry(0.48, 0);
-  loreCoords.forEach((lpos, idx) => {
+  const loreCrysGeo = new THREE.OctahedronGeometry(0.42, 0);
+  loreCoords.forEach((raw, idx) => {
+    const lpos = new THREE.Vector3(raw.x, getGroundY(raw.x, raw.z), raw.z);
     const lg = new THREE.Group();
     lg.position.copy(lpos);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 1.1, 8), lorePedMat);
-    base.position.y = 0.55;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.78, 1.05, 8), gunmetalMat);
+    base.position.y = 0.52;
     const crysMat = new THREE.MeshStandardMaterial({
-      color: 0x2de2ff,
-      emissive: 0x2de2ff,
-      emissiveIntensity: 2.1,
-      roughness: 0.15,
+      color: 0x38d8f5,
+      emissive: 0x28b8d8,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
     });
     const crystal = new THREE.Mesh(loreCrysGeo, crysMat);
-    crystal.position.y = 1.75;
+    crystal.position.y = 1.65;
     lg.add(base, crystal);
     group.add(lg);
     loreTerminals.push({ loreIndex: idx, pos: lpos, group: lg, crystal, discovered: false });
     disposables.push(crysMat);
   });
-  disposables.push(lorePedMat, loreCrysGeo);
+  disposables.push(loreCrysGeo);
 
-  // 4 Salvage & Bio-Sample Resource Caches
   const cacheCoords = [
-    { pos: new THREE.Vector3(-38, 0, 18), isBio: false },
-    { pos: new THREE.Vector3(38, 0, 16), isBio: true },
-    { pos: new THREE.Vector3(-34, 0, -40), isBio: true },
-    { pos: new THREE.Vector3(34, 0, -38), isBio: false },
+    { x: -38, z: 18, isBio: false },
+    { x: 38, z: 16, isBio: true },
+    { x: -34, z: -40, isBio: true },
+    { x: 34, z: -38, isBio: false },
   ];
   const scrapMat = new THREE.MeshStandardMaterial({
-    color: 0xffa834,
-    emissive: 0xff8a2b,
-    emissiveIntensity: 1.4,
+    color: 0xd98e2b,
+    emissive: 0xb8661c,
+    emissiveIntensity: 0.9,
     metalness: 0.6,
-    roughness: 0.25,
+    roughness: 0.35,
   });
   const bioMat = new THREE.MeshStandardMaterial({
-    color: 0x32f59b,
-    emissive: 0x32f59b,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
+    color: 0x2bd68b,
+    emissive: 0x1ea86a,
+    emissiveIntensity: 1.0,
+    roughness: 0.28,
   });
   cacheCoords.forEach((c, idx) => {
+    const gy = getGroundY(c.x, c.z);
+    const cpos = new THREE.Vector3(c.x, gy, c.z);
     const cg = new THREE.Group();
-    cg.position.copy(c.pos);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.78, 1.1), c.isBio ? bioMat : scrapMat);
+    cg.position.copy(cpos);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.76, 1.05), c.isBio ? bioMat : scrapMat);
     box.position.y = 0.48;
     const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1.15, 16),
+      new THREE.RingGeometry(0.85, 1.1, 16),
       new THREE.MeshBasicMaterial({
         color: c.isBio ? 0x32f59b : 0xffa834,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.7,
+        opacity: 0.58,
       })
     );
     halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.06;
+    halo.position.y = 0.08;
     cg.add(box, halo);
     group.add(cg);
-    salvageCaches.push({ id: idx + 1, pos: c.pos, mesh: cg, collected: false, isBio: c.isBio });
+    salvageCaches.push({ id: idx + 1, pos: cpos, mesh: cg, collected: false, isBio: c.isBio });
   });
   disposables.push(scrapMat, bioMat);
 
-  // 3 Destructible Spore / Rift Purge Nodes (for 'purge' side missions)
   const purgeCoords = [
-    new THREE.Vector3(-16, 0, -14),
-    new THREE.Vector3(16, 0, -12),
-    new THREE.Vector3(0, 0, 16),
+    { x: -16, z: -14 },
+    { x: 16, z: -12 },
+    { x: 0, z: 16 },
   ];
-  const purgeGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const purgeGeo = new THREE.DodecahedronGeometry(1.1, 0);
   purgeCoords.forEach((pp, idx) => {
+    const gy = getGroundY(pp.x, pp.z);
+    const pos = new THREE.Vector3(pp.x, gy, pp.z);
     const pMat = new THREE.MeshStandardMaterial({
-      color: 0x540a28,
-      emissive: 0xff2e5b,
-      emissiveIntensity: 1.9,
-      roughness: 0.3,
+      color: 0x4d0d26,
+      emissive: 0xd8204c,
+      emissiveIntensity: 1.35,
+      roughness: 0.35,
     });
     const pm = new THREE.Mesh(purgeGeo, pMat);
-    pm.position.set(pp.x, 1.15, pp.z);
+    pm.position.set(pp.x, gy + 1.1, pp.z);
     group.add(pm);
-    purgeNodes.push({ id: idx + 1, pos: pp, mesh: pm, hp: 55, purged: false });
+    purgeNodes.push({ id: idx + 1, pos, mesh: pm, hp: 55, purged: false });
     disposables.push(pMat);
   });
   disposables.push(purgeGeo);
 
-  // Emergency Extraction Portal (hidden until World Collapse Escape Sequence triggers!)
+  // Emergency Extraction Portal
   const extractionGroup = new THREE.Group();
   extractionGroup.position.copy(extractionPos);
   const extModel = cloneModel(assets.models.worldPortal);
@@ -751,41 +914,28 @@ export function createDimensionWorld(
   const extDiscMat = new THREE.MeshBasicMaterial({
     color: 0x32f59b,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.72,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const extDisc = new THREE.Mesh(new THREE.CircleGeometry(2.4, 28), extDiscMat);
   extDisc.position.y = 3.5;
-  const extBeacon = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.6, 1.5, 42, 12, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0x32f59b,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  extBeacon.position.y = 21;
+  const extVolMat = createVolumetricLightMaterial(0x32f59b, 0.24);
+  volMaterials.push(extVolMat);
+  const extBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.6, 38, 16, 1, true), extVolMat);
+  extBeacon.position.y = 19;
   extractionGroup.add(extDisc, extBeacon);
   extractionGroup.visible = false;
   group.add(extractionGroup);
   disposables.push(extDiscMat);
 
-  // Multiplayer Symbiote Cure Crate (visible during Symbiote Infection rounds)
+  // Multiplayer Cure Crate
   const cureCrateGroup = new THREE.Group();
   const cureBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 1.4), bioMat);
   cureBox.position.y = 0.6;
   const cureBeacon = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.7, 22, 10, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0x32f59b,
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
+    new THREE.CylinderGeometry(0.32, 0.9, 22, 10, 1, true),
+    extVolMat
   );
   cureBeacon.position.y = 11;
   cureCrateGroup.add(cureBox, cureBeacon);
@@ -805,32 +955,34 @@ export function createDimensionWorld(
   };
   const rNames = relayNames[worldId];
   const relayDefs = [
-    { id: 1, name: rNames[0], pos: new THREE.Vector3(-36, 0, -20) },
-    { id: 2, name: rNames[1], pos: new THREE.Vector3(0, 0, -42) },
-    { id: 3, name: rNames[2], pos: new THREE.Vector3(36, 0, -18) },
+    { id: 1, name: rNames[0], x: -36, z: -20 },
+    { id: 2, name: rNames[1], x: 0, z: -42 },
+    { id: 3, name: rNames[2], x: 36, z: -18 },
   ];
 
   for (const def of relayDefs) {
+    const gy = getGroundY(def.x, def.z);
+    const pos = new THREE.Vector3(def.x, gy, def.z);
     const rGroup = cloneModel(assets.models.relay);
-    rGroup.position.copy(def.pos);
+    rGroup.position.copy(pos);
     group.add(rGroup);
-    obstacles.push({ x: def.pos.x, z: def.pos.z, radius: 1.55, height: 4.0 });
+    obstacles.push({ x: def.x, z: def.z, radius: 1.55, height: gy + 4.0 });
 
     const beamMat = new THREE.MeshBasicMaterial({
       color: atmosphere.accentHex,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.16,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.95, 32, 12, 1, true), beamMat);
-    beam.position.set(def.pos.x, 16, def.pos.z);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.85, 28, 12, 1, true), beamMat);
+    beam.position.set(def.x, gy + 14, def.z);
     group.add(beam);
 
     relays.push({
       id: def.id,
       name: def.name,
-      pos: def.pos,
+      pos,
       group: rGroup,
       beam,
       ringOuter: rGroup.getObjectByName('RingOuter') ?? null,
@@ -841,49 +993,169 @@ export function createDimensionWorld(
     });
   }
 
-  // 3 Survival / Bio-Purifier / Thermal / Oxygen Pads
-  purifiers.push(
-    new THREE.Vector3(-18, 0, 22),
-    new THREE.Vector3(20, 0, 20),
-    new THREE.Vector3(0, 0, -22)
-  );
-  const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x1a2634, metalness: 0.7, roughness: 0.35 });
-  const padColor =
-    worldId === 'whiteout' ? 0xff8a2b : worldId === 'drowning' ? 0x2de2ff : 0x32f59b;
+  // 3 Survival / Thermal / Oxygen / Bio-Purifier Pads
+  const padCoords = [
+    { x: -18, z: 22 },
+    { x: 20, z: 20 },
+    { x: 0, z: -22 },
+  ];
+  const padColor = worldId === 'whiteout' ? 0xff8a2b : worldId === 'drowning' ? 0x2de2ff : 0x32f59b;
   const padGlowMat = new THREE.MeshStandardMaterial({
     color: padColor,
     emissive: padColor,
-    emissiveIntensity: 1.75,
-    roughness: 0.2,
+    emissiveIntensity: 1.15,
+    roughness: 0.25,
   });
-  for (const p of purifiers) {
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.6, 0.22, 20), padBaseMat);
-    pad.position.set(p.x, 0.11, p.z);
+  for (const pc of padCoords) {
+    const gy = getGroundY(pc.x, pc.z);
+    const p = new THREE.Vector3(pc.x, gy, pc.z);
+    purifiers.push(p);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.6, 0.24, 20), gunmetalMat);
+    pad.position.set(pc.x, gy + 0.12, pc.z);
     pad.receiveShadow = true;
-    group.add(pad);
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.15, 24), padGlowMat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(p.x, 0.24, p.z);
-    group.add(ring);
+    ring.position.set(pc.x, gy + 0.26, pc.z);
+    group.add(pad, ring);
   }
-  disposables.push(padBaseMat, padGlowMat);
+  disposables.push(padGlowMat);
 
-  // Physics-Interactive Debris Blocks (18 blocks)
-  const debrisMat = new THREE.MeshStandardMaterial({
-    color: worldId === 'whiteout' ? 0xa9e0ff : worldId === 'singularity' ? 0x263252 : 0x454a54,
-    emissive: atmosphere.accentHex,
-    emissiveIntensity: 0.28,
-    roughness: 0.65,
-    metalness: 0.32,
-  });
-  const debrisGeo = new THREE.DodecahedronGeometry(0.85, 0);
+  // World-Specific Spawn-Vista Framing Landmarks (so every world's opening frame is unmistakable!)
+  if (worldId === 'whiteout') {
+    // Dramatic twin leaning crystalline glacial ice arches framing the spawn corridor
+    for (const side of [-1, 1]) {
+      const gx = side * 11.5;
+      const gz = 31;
+      const gy = getGroundY(gx, gz);
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(2.6, 14, 5), iceMat);
+      shard.position.set(gx, gy + 5.8, gz);
+      shard.rotation.z = side * 0.34;
+      shard.rotation.x = -0.12;
+      shard.castShadow = true;
+      const frostBase = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.0, 2.2, 7), concreteMat);
+      frostBase.position.set(gx, gy + 0.9, gz);
+      group.add(shard, frostBase);
+      obstacles.push({ x: gx, z: gz, radius: 3.1, height: gy + 12 });
+    }
+  } else if (worldId === 'drowning') {
+    // Flooded deep-sea pressure tunnel rib arch + glowing hydro-vents flanking spawn
+    const archZ = 31;
+    const archY = getGroundY(0, archZ);
+    const tunnelRing = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.95, 10, 28, Math.PI), gunmetalMat);
+    tunnelRing.position.set(0, archY + 0.2, archZ);
+    tunnelRing.castShadow = true;
+    group.add(tunnelRing);
+    for (const side of [-1, 1]) {
+      const vx = side * 9.5;
+      const vy = getGroundY(vx, archZ);
+      const ballast = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 4.2, 10), steelMat);
+      ballast.position.set(vx, vy + 2.1, archZ);
+      const ventGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.45, 10), trimMat);
+      ventGlow.position.set(vx, vy + 4.35, archZ);
+      group.add(ballast, ventGlow);
+      obstacles.push({ x: vx, z: archZ, radius: 1.85, height: vy + 4.5 });
+    }
+  } else if (worldId === 'inferno') {
+    // Twin jagged basalt caldera obelisks with industrial magma pipeline overhead
+    const archZ = 31;
+    for (const side of [-1, 1]) {
+      const px = side * 10.5;
+      const py = getGroundY(px, archZ);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.4, 12.5, 6), basaltMat);
+      col.position.set(px, py + 6.2, archZ);
+      col.rotation.z = -side * 0.14;
+      col.castShadow = true;
+      group.add(col);
+      obstacles.push({ x: px, z: archZ, radius: 2.3, height: py + 12 });
+    }
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 22, 10), steelMat);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(0, getGroundY(0, archZ) + 10.4, archZ);
+    group.add(pipe);
+  } else if (worldId === 'extinction') {
+    // Overgrown bio-containment arch strangled by giant alien banyan roots
+    const archZ = 31;
+    for (const side of [-1, 1]) {
+      const tx = side * 10.2;
+      const ty = getGroundY(tx, archZ);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.1, 13, 8), barkMat);
+      trunk.position.set(tx, ty + 6.5, archZ);
+      trunk.rotation.z = side * 0.22;
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(4.2, 1), canopyMat);
+      crown.position.set(tx - side * 2.2, ty + 12.6, archZ);
+      group.add(trunk, crown);
+      obstacles.push({ x: tx, z: archZ, radius: 2.1, height: ty + 13 });
+    }
+  } else if (worldId === 'warfront') {
+    // Fortified concrete anti-armor checkpoint barriers + angled tank traps ahead of spawn
+    for (const side of [-1, 1]) {
+      const bx = side * 9.2;
+      const bz = 32;
+      const by = getGroundY(bx, bz);
+      const barrier = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.6, 1.8), concreteMat);
+      barrier.position.set(bx, by + 1.3, bz);
+      barrier.rotation.y = side * 0.28;
+      barrier.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.85, 0.45, 1.86), hazardMat);
+      stripe.position.set(bx, by + 2.35, bz);
+      stripe.rotation.y = side * 0.28;
+      group.add(barrier, stripe);
+      obstacles.push({ x: bx, z: bz, radius: 2.6, height: by + 2.6 });
+    }
+  } else if (worldId === 'voidfall') {
+    // Levitating broken obsidian gateway prisms framing the approach
+    for (const side of [-1, 1]) {
+      const vx = side * 9.8;
+      const vz = 31;
+      const vy = getGroundY(vx, vz);
+      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), gunmetalMat);
+      prism.scale.set(0.85, 2.2, 0.85);
+      prism.position.set(vx, vy + 7.2, vz);
+      group.add(prism);
+      floatingMonoliths.push({ mesh: prism, baseY: vy + 7.2, phase: side * 1.4 });
+    }
+  } else if (worldId === 'singularity') {
+    // Precision beveled chrome-obsidian monolith frames + crimson scanner bar
+    for (const side of [-1, 1]) {
+      const sx = side * 9.5;
+      const sz = 31;
+      const sy = getGroundY(sx, sz);
+      const mono = new THREE.Mesh(new THREE.BoxGeometry(2.2, 14, 2.8), gunmetalMat);
+      mono.position.set(sx, sy + 7, sz);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 13.6, 2.9), trimMat);
+      edge.position.set(sx - side * 1.12, sy + 7, sz);
+      group.add(mono, edge);
+      obstacles.push({ x: sx, z: sz, radius: 1.9, height: sy + 14 });
+    }
+  }
+
+  // World-Specific Physics-Interactive Debris seated cleanly onto terrain
+  const debrisMat =
+    worldId === 'whiteout'
+      ? iceMat
+      : worldId === 'inferno'
+        ? basaltMat
+        : worldId === 'drowning' || worldId === 'warfront' || worldId === 'singularity'
+          ? gunmetalMat
+          : concreteMat;
+  const debrisGeo =
+    worldId === 'whiteout'
+      ? new THREE.OctahedronGeometry(0.88, 0)
+      : worldId === 'drowning'
+        ? new THREE.CylinderGeometry(0.58, 0.58, 1.35, 10)
+        : worldId === 'warfront' || worldId === 'singularity'
+          ? new THREE.BoxGeometry(1.25, 0.95, 1.25)
+          : worldId === 'voidfall'
+            ? new THREE.ConeGeometry(0.75, 1.65, 5)
+            : new THREE.DodecahedronGeometry(0.85, 0);
   for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
+    const a = (i / 18) * Math.PI * 2 + worldId.length * 0.37;
     const dist = 14 + (i % 3) * 11;
     const dx = Math.cos(a) * dist;
     const dz = Math.sin(a) * dist - 4;
+    const gy = getGroundY(dx, dz);
     const mesh = new THREE.Mesh(debrisGeo, debrisMat);
-    mesh.position.set(dx, 0.8, dz);
+    mesh.position.set(dx, gy + 0.85, dz);
     mesh.scale.set(0.9 + (i % 3) * 0.22, 0.8 + (i % 2) * 0.3, 0.95);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -899,29 +1171,29 @@ export function createDimensionWorld(
       thrownByPlayer: false,
     });
   }
-  disposables.push(debrisMat, debrisGeo);
+  disposables.push(debrisGeo);
 
-  // Shared Hazard Projectile (Meteor / Icicle / Magma Bomb / Artillery Shell) & Shockwave
+  // Shared Hazard Meteor & Shockwave Geometries
   const meteorGeo = new THREE.DodecahedronGeometry(1.55, 1);
   const meteorMat = new THREE.MeshStandardMaterial({
-    color: 0x2c1b1b,
+    color: 0x2a1b19,
     emissive: atmosphere.accentHex,
-    emissiveIntensity: 2.5,
-    roughness: 0.45,
+    emissiveIntensity: 2.0,
+    roughness: 0.55,
   });
   const warnOuterGeo = new THREE.RingGeometry(0.92, 1.0, 32);
   const warnInnerGeo = new THREE.CircleGeometry(1.0, 28);
   const warnOuterMat = new THREE.MeshBasicMaterial({
     color: atmosphere.accentHex,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.78,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const warnInnerMat = new THREE.MeshBasicMaterial({
     color: atmosphere.accentHex,
     transparent: true,
-    opacity: 0.25,
+    opacity: 0.22,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -932,35 +1204,36 @@ export function createDimensionWorld(
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.82,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(shockGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(pos.x, Math.max(0.08, pos.y + 0.08), pos.z);
+    const gy = Math.max(pos.y, getGroundY(pos.x, pos.z));
+    mesh.position.set(pos.x, gy + 0.1, pos.z);
     mesh.scale.set(0.5, 0.5, 1);
     group.add(mesh);
     shockwaves.push({ mesh, timer: 0, duration, maxScale: maxRadius });
   }
 
   function spawnMeteor(target: THREE.Vector3, radius = 5.5): void {
-    const tPos = target.clone();
-    tPos.y = 0;
-    const startPos = new THREE.Vector3(tPos.x + (Math.random() - 0.5) * 16, 46, tPos.z - 14);
+    const gy = getGroundY(target.x, target.z);
+    const tPos = new THREE.Vector3(target.x, gy, target.z);
+    const startPos = new THREE.Vector3(tPos.x + (Math.random() - 0.5) * 16, gy + 46, tPos.z - 14);
     const mesh = new THREE.Mesh(meteorGeo, meteorMat);
     mesh.position.copy(startPos);
     group.add(mesh);
 
     const ringMesh = new THREE.Mesh(warnOuterGeo, warnOuterMat);
     ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.set(tPos.x, 0.07, tPos.z);
+    ringMesh.position.set(tPos.x, gy + 0.09, tPos.z);
     ringMesh.scale.set(radius, radius, 1);
     group.add(ringMesh);
 
     const innerRingMesh = new THREE.Mesh(warnInnerGeo, warnInnerMat);
     innerRingMesh.rotation.x = -Math.PI / 2;
-    innerRingMesh.position.set(tPos.x, 0.06, tPos.z);
+    innerRingMesh.position.set(tPos.x, gy + 0.08, tPos.z);
     innerRingMesh.scale.set(0.1, 0.1, 1);
     group.add(innerRingMesh);
 
@@ -1003,14 +1276,16 @@ export function createDimensionWorld(
     arenaHalfSize,
     craterCenter,
     spawnPos,
+    getGroundY,
     setExtractionActive(active: boolean) {
       extractionActive = active;
       extractionGroup.visible = active;
     },
     setCureCratePos(pos: { x: number; z: number } | null) {
       if (pos) {
-        cureCratePos = new THREE.Vector3(pos.x, 0, pos.z);
-        cureCrateGroup.position.set(pos.x, 0, pos.z);
+        const gy = getGroundY(pos.x, pos.z);
+        cureCratePos = new THREE.Vector3(pos.x, gy, pos.z);
+        cureCrateGroup.position.set(pos.x, gy, pos.z);
         cureCrateGroup.visible = true;
       } else {
         cureCratePos = null;
@@ -1020,51 +1295,55 @@ export function createDimensionWorld(
     spawnMeteor,
     spawnShockwave,
     update(dt, elapsed, timeSlowPos, onMeteorImpact) {
-      skyLandmark.rotation.y += dt * (worldId === 'singularity' || worldId === 'voidfall' ? 0.12 : 0.02);
+      skyLandmark.rotation.y += dt * (worldId === 'singularity' || worldId === 'voidfall' ? 0.1 : 0.015);
+
+      for (const vm of volMaterials) {
+        vm.uniforms.uTime.value = elapsed;
+      }
+      for (const fm of floatingMonoliths) {
+        fm.mesh.position.y = fm.baseY + Math.sin(elapsed * 0.9 + fm.phase) * 0.85;
+      }
 
       for (const lt of loreTerminals) {
-        lt.crystal.rotation.y += dt * 1.8;
-        lt.crystal.position.y = 1.75 + Math.sin(elapsed * 2.5 + lt.loreIndex) * 0.16;
+        lt.crystal.rotation.y += dt * 1.6;
+        lt.crystal.position.y = 1.65 + Math.sin(elapsed * 2.4 + lt.loreIndex) * 0.14;
         if (lt.discovered) {
-          (lt.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25;
+          (lt.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.22;
         }
       }
       for (const sc of salvageCaches) {
         if (!sc.collected) {
-          sc.mesh.children[0].rotation.y += dt * 1.4;
-          sc.mesh.children[0].position.y = 0.55 + Math.sin(elapsed * 3 + sc.id) * 0.12;
+          sc.mesh.children[0].rotation.y += dt * 1.3;
+          sc.mesh.children[0].position.y = 0.52 + Math.sin(elapsed * 2.8 + sc.id) * 0.1;
         }
       }
       for (const pn of purgeNodes) {
         if (!pn.purged) {
-          const pulse = 1 + Math.sin(elapsed * 4.5 + pn.id) * 0.1;
+          const pulse = 1 + Math.sin(elapsed * 4.2 + pn.id) * 0.09;
           pn.mesh.scale.setScalar(pulse);
-          pn.mesh.rotation.y += dt * 0.8;
+          pn.mesh.rotation.y += dt * 0.7;
         }
       }
-      if (extractionActive) {
-        extDisc.rotation.z += dt * 2.8;
-      }
-      if (cureCrateGroup.visible) {
-        cureBox.rotation.y += dt * 1.8;
-      }
+      if (extractionActive) extDisc.rotation.z += dt * 2.6;
+      if (cureCrateGroup.visible) cureBox.rotation.y += dt * 1.6;
 
       for (const r of relays) {
-        const speed = r.stabilized ? 2.4 : 0.75 + r.progress * 1.4;
+        const speed = r.stabilized ? 2.2 : 0.7 + r.progress * 1.3;
         if (r.ringOuter) r.ringOuter.rotation.z += dt * speed;
-        if (r.ringInner) r.ringInner.rotation.x -= dt * speed * 1.3;
+        if (r.ringInner) r.ringInner.rotation.x -= dt * speed * 1.25;
         if (r.core) r.core.rotation.y += dt * speed;
         const bm = r.beam.material as THREE.MeshBasicMaterial;
         if (r.stabilized) {
           bm.color.setHex(0x32f59b);
-          bm.opacity = 0.22 + Math.sin(elapsed * 3) * 0.05;
+          bm.opacity = 0.16 + Math.sin(elapsed * 3) * 0.04;
         } else {
           bm.color.setHex(r.progress > 0 ? 0x2de2ff : atmosphere.accentHex);
-          bm.opacity = 0.2 + r.progress * 0.22 + Math.sin(elapsed * 4) * 0.04;
+          bm.opacity = 0.14 + r.progress * 0.18 + Math.sin(elapsed * 4) * 0.03;
         }
       }
 
-      centerCoreMat.emissiveIntensity = 1.55 + Math.sin(elapsed * 2.5) * 0.35;
+      centerCoreMat.emissiveIntensity =
+        (worldId === 'inferno' ? 1.45 : 0.8) + Math.sin(elapsed * 2.3) * 0.22;
 
       for (const l of lasers) {
         l.angle += dt * l.speed;
@@ -1074,9 +1353,7 @@ export function createDimensionWorld(
       for (let i = meteors.length - 1; i >= 0; i--) {
         const m = meteors[i];
         let timeScale = 1.0;
-        if (timeSlowPos && m.targetPos.distanceTo(timeSlowPos) < 16) {
-          timeScale = 0.25;
-        }
+        if (timeSlowPos && m.targetPos.distanceTo(timeSlowPos) < 16) timeScale = 0.25;
         m.timer += dt * timeScale;
         const t = Math.min(1, m.timer / m.duration);
         m.mesh.position.lerpVectors(m.startPos, m.targetPos, t * t);
@@ -1100,7 +1377,7 @@ export function createDimensionWorld(
         const t = Math.min(1, sw.timer / sw.duration);
         const s = 0.5 + (sw.maxScale - 0.5) * (1 - Math.pow(1 - t, 2));
         sw.mesh.scale.set(s, s, 1);
-        (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
+        (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.82;
         if (t >= 1) {
           group.remove(sw.mesh);
           (sw.mesh.material as THREE.Material).dispose();
@@ -1112,6 +1389,13 @@ export function createDimensionWorld(
       for (const d of disposables) {
         try {
           d.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      for (const vm of volMaterials) {
+        try {
+          vm.dispose();
         } catch {
           // ignore
         }

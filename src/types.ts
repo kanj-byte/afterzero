@@ -1,5 +1,6 @@
 export type WorldId =
   | 'haven'
+  | 'multiverse_hub'
   | 'impact'
   | 'whiteout'
   | 'inferno'
@@ -182,6 +183,19 @@ export interface ArchitectBlock {
   maxZ: number;
   topY: number;
   ttl: number;
+  /** Optional sloped ramp support: linear height interpolation along X or Z axis. */
+  slopeAxis?: 'x' | 'z';
+  slopeStartY?: number;
+  slopeEndY?: number;
+}
+
+export interface ObstacleBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  minY?: number;
+  maxY: number;
 }
 
 export type RealmZeroPieceKind =

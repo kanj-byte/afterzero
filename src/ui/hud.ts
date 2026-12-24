@@ -135,6 +135,7 @@ export class HudManager {
   private floatingLayer = document.getElementById('floating-fx-layer')!;
   private sideMissionBox = document.getElementById('side-mission-box')!;
   private interactPrompt = document.getElementById('interact-prompt')!;
+  private gatewayCard = document.getElementById('gateway-inspect-card')!;
   private relayWrap = document.getElementById('relay-progress-wrap')!;
   private relayFill = document.getElementById('relay-fill')!;
   private bossBarWrap = document.getElementById('boss-bar-wrap')!;
@@ -638,13 +639,53 @@ export class HudManager {
     }
   }
 
+  public setGatewayInspection(
+    info: {
+      kicker: string;
+      title: string;
+      catastrophe: string;
+      statusLabel: string;
+      cleared: boolean;
+      description: string;
+      bossName?: string;
+      accent: string;
+      cta: string;
+    } | null
+  ): void {
+    if (!info) {
+      this.gatewayCard.classList.add('hidden');
+      return;
+    }
+    this.gatewayCard.style.borderLeftColor = info.accent;
+    document.getElementById('gw-kicker')!.textContent = info.kicker;
+    document.getElementById('gw-kicker')!.style.color = info.accent;
+    document.getElementById('gw-title')!.textContent = info.title;
+    document.getElementById('gw-catastrophe')!.textContent = info.catastrophe;
+    const statusEl = document.getElementById('gw-status')!;
+    statusEl.textContent = info.statusLabel;
+    statusEl.className = `world-tag ${info.cleared ? 'tag-clear' : 'tag-live'}`;
+    document.getElementById('gw-desc')!.textContent = info.description;
+    const bossEl = document.getElementById('gw-boss')!;
+    if (info.bossName) {
+      bossEl.textContent = `APEX THREAT: ${info.bossName}`;
+      bossEl.classList.remove('hidden');
+    } else {
+      bossEl.classList.add('hidden');
+    }
+    document.getElementById('gw-cta')!.textContent = info.cta;
+    this.gatewayCard.classList.remove('hidden');
+  }
+
   public clearTransientBanners(): void {
+    this.alertTimer = 0;
     this.comboTimer = 0;
     this.whisperTimer = 0;
+    this.alertBanner.classList.add('hidden');
     this.comboBanner.classList.add('hidden');
     this.whisperBanner.classList.add('hidden');
     this.eventBanner.classList.add('hidden');
     this.bossIntroCard.classList.add('hidden');
+    this.gatewayCard.classList.add('hidden');
   }
 
   public openCodexModal(): void {
@@ -775,9 +816,11 @@ export class HudManager {
             ${
               w.id === 'haven'
                 ? `<button class="btn btn-small btn-primary w-go" data-world="haven" type="button">ENTER LAST HAVEN</button>`
-                : w.id === 'realm_zero'
-                  ? `<button class="btn btn-small btn-violet w-go" data-world="realm_zero" type="button">OPEN REALM ZERO</button>`
-                  : `<button class="btn btn-small btn-amber w-go" data-world="${w.id}" type="button">DEPLOY TO DIMENSION</button>`
+                : w.id === 'multiverse_hub'
+                  ? `<button class="btn btn-small btn-primary w-go" data-world="multiverse_hub" type="button">ENTER MULTIVERSE HUB</button>`
+                  : w.id === 'realm_zero'
+                    ? `<button class="btn btn-small btn-violet w-go" data-world="realm_zero" type="button">OPEN REALM ZERO</button>`
+                    : `<button class="btn btn-small btn-amber w-go" data-world="${w.id}" type="button">DEPLOY TO DIMENSION</button>`
             }
           </div>`;
         }).join('')}
@@ -1419,6 +1462,7 @@ export class HudManager {
       <div style="display:grid; gap:9px; max-width:360px; margin:0 auto; width:100%;">
         <button id="p-resume" class="btn btn-primary" type="button"><span>RESUME</span><span>▶</span></button>
         <button id="p-worlds" class="btn btn-amber" type="button"><span>DIMENSION SELECT (8 WORLDS)</span><span>⚡</span></button>
+        ${world !== 'multiverse_hub' ? `<button id="p-hub" class="btn btn-primary" type="button"><span>THE MULTIVERSE HUB</span><span>⬡</span></button>` : ''}
         ${world !== 'haven' ? `<button id="p-haven" class="btn" type="button"><span>RETURN TO LAST HAVEN</span><span>⌂</span></button>` : ''}
         <button id="p-mp" class="btn btn-green" type="button"><span>MULTIPLAYER OPS</span><span>LIVE</span></button>
         <button id="p-rz" class="btn btn-violet" type="button"><span>REALM ZERO CREATOR</span><span>BUILD</span></button>
@@ -1431,6 +1475,10 @@ export class HudManager {
     this.modalBackdrop.classList.remove('hidden');
     document.getElementById('p-resume')!.addEventListener('click', () => this.cb.onResume());
     document.getElementById('p-worlds')!.addEventListener('click', () => this.openWorldsModal());
+    document.getElementById('p-hub')?.addEventListener('click', () => {
+      this.closeModal();
+      this.cb.onDeployWorld('multiverse_hub');
+    });
     document.getElementById('p-haven')?.addEventListener('click', () => {
       this.closeModal();
       this.cb.onPlayHaven();
@@ -1452,7 +1500,7 @@ export class HudManager {
   ): void {
     const meta = WORLDS.find((w) => w.id === worldId);
     const narrative =
-      worldId !== 'haven' && worldId !== 'realm_zero'
+      worldId !== 'haven' && worldId !== 'multiverse_hub' && worldId !== 'realm_zero'
         ? CHAPTER_NARRATIVES[worldId as PlayableDimensionId]
         : null;
     const isFinal = victory && worldId === 'singularity';
@@ -1515,7 +1563,7 @@ export class HudManager {
     this.modalBackdrop.classList.remove('hidden');
     this.modalContent.querySelectorAll<HTMLButtonElement>('.story-choice-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (worldId !== 'haven' && worldId !== 'realm_zero') {
+        if (worldId !== 'haven' && worldId !== 'multiverse_hub' && worldId !== 'realm_zero') {
           const choice = btn.dataset.choice as EvolutionPath;
           this.cb.onSelectStoryChoice(worldId as PlayableDimensionId, choice);
           this.showAlert(`STORY ALIGNMENT UPDATED: ${choice.toUpperCase()}`, 2.6);
@@ -1568,6 +1616,7 @@ export class HudManager {
     mpMode: MultiplayerMode;
     mpCount: number;
     mpMatch: MultiplayerMatchState | null;
+    districtLabel?: string;
   }): void {
     if (this.alertTimer > 0) {
       this.alertTimer -= data.dt;
@@ -1643,10 +1692,17 @@ export class HudManager {
       this.objSub.textContent = 'Follow Commander Vance’s training checklist below';
       this.waveTag.textContent = 'PROLOGUE';
     } else if (data.world === 'haven') {
-      this.worldLabel.textContent = 'THE LAST HAVEN // MULTIVERSE HUB';
-      this.objTitle.textContent = 'Prepare & Deploy Across the 8 Worlds';
-      this.objSub.textContent = 'Talk to Vance, Lyra, Rook, Mara • Craft Cures • Step into any Portal';
+      this.worldLabel.textContent = data.districtLabel
+        ? `THE LAST HAVEN // ${data.districtLabel}`
+        : 'THE LAST HAVEN // SURVIVOR CIVILIZATION';
+      this.objTitle.textContent = 'Explore Last Haven or Transit to Multiverse Hub';
+      this.objSub.textContent = 'Command • Medical • Research • Market • Sub-Level • Landing Pad • North Gate';
       this.waveTag.textContent = data.infectionStage >= 3 ? 'QUARANTINE ALERT!' : 'SANCTUARY';
+    } else if (data.world === 'multiverse_hub') {
+      this.worldLabel.textContent = 'THE MULTIVERSE HUB // DIMENSIONAL NEXUS';
+      this.objTitle.textContent = 'Select a Dimensional World Gateway';
+      this.objSub.textContent = 'Approach any of the 8 bespoke World Gateways to inspect & initiate transit';
+      this.waveTag.textContent = 'CONVERGENCE';
     } else if (data.world === 'realm_zero') {
       this.worldLabel.textContent = 'REALM ZERO // CREATOR UNIVERSE';
       this.objTitle.textContent =
