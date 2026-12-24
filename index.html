@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <meta name="pillowfort:mobile-ready" content="any">
   <title>AFTERZERO: Fracture Worlds</title>
-  <meta name="description" content="A 3D third-person sci-fi action game set across fractured dimensions. Explore The Last Haven, wield 8 Fracture abilities, stabilize relays, and battle the Colossal Symbiote Behemoth in World 1: IMPACT.">
+  <meta name="description" content="A 3D sci-fi action universe across 8 playable Apocalypses, The Last Haven hub, 8 Fracture abilities with combinations, 4-stage Symbiote infection, live WebSocket multiplayer, and Realm Zero creator worlds.">
   <meta property="og:title" content="AFTERZERO: Fracture Worlds">
-  <meta property="og:description" content="A 3D third-person sci-fi action game set across fractured dimensions. Explore The Last Haven, wield 8 Fracture abilities, stabilize relays, and battle the Colossal Symbiote Behemoth in World 1: IMPACT.">
+  <meta property="og:description" content="A 3D sci-fi action universe across 8 playable Apocalypses, The Last Haven hub, 8 Fracture abilities with combinations, 4-stage Symbiote infection, live WebSocket multiplayer, and Realm Zero creator worlds.">
   <script src="https://www.gstatic.com/pillowfort/touch-gamepad/v1.js" crossorigin="anonymous"></script>
   <style>
     @font-face {
@@ -26,10 +26,10 @@
     }
 
     :root {
-      --bg-panel: rgba(8, 13, 22, 0.82);
-      --bg-panel-strong: rgba(7, 11, 19, 0.94);
-      --border-cyan: rgba(45, 226, 255, 0.36);
-      --border-amber: rgba(255, 138, 43, 0.45);
+      --bg-panel: rgba(8, 13, 22, 0.90);
+      --bg-panel-strong: rgba(7, 11, 19, 0.96);
+      --border-cyan: rgba(45, 226, 255, 0.40);
+      --border-amber: rgba(255, 138, 43, 0.50);
       --cyan: #2de2ff;
       --amber: #ff8a2b;
       --crimson: #ff2e5b;
@@ -40,6 +40,7 @@
     }
 
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    input, textarea, select { user-select: text; -webkit-user-select: text; font-family: 'Chakra Petch', sans-serif; }
     html, body {
       margin: 0; padding: 0;
       width: 100vw; height: 100dvh;
@@ -56,15 +57,14 @@
       touch-action: none;
     }
 
-    /* Infection screen vignette */
+    /* Infection / Damage / Surge vignettes */
     #infection-vignette {
       position: fixed;
       inset: 0;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.25s ease;
-      background:
-        radial-gradient(circle at center, transparent 42%, rgba(88, 6, 30, 0.58) 82%, rgba(16, 2, 12, 0.92) 100%);
+      background: radial-gradient(circle at center, transparent 42%, rgba(88, 6, 30, 0.58) 82%, rgba(16, 2, 12, 0.92) 100%);
       z-index: 5;
     }
 
@@ -88,7 +88,6 @@
       z-index: 5;
     }
 
-    /* Overlay container */
     #ui-root {
       position: fixed;
       inset: 0;
@@ -98,7 +97,7 @@
 
     .hidden { display: none !important; }
 
-    /* Loading / Warmup Gate */
+    /* Loading Gate */
     #loading-gate {
       position: fixed;
       inset: 0;
@@ -140,28 +139,28 @@
     #main-menu {
       position: fixed;
       inset: 0;
-      padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+      padding: max(20px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left));
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      background: linear-gradient(90deg, rgba(4, 8, 15, 0.86) 0%, rgba(4, 8, 15, 0.52) 48%, rgba(4, 8, 15, 0.12) 100%);
+      background: linear-gradient(90deg, rgba(4, 8, 15, 0.88) 0%, rgba(4, 8, 15, 0.54) 46%, rgba(4, 8, 15, 0.08) 100%);
       pointer-events: auto;
       z-index: 30;
     }
 
     .menu-brand {
       max-width: 560px;
-      margin-top: clamp(8px, 3vh, 36px);
+      margin-top: clamp(4px, 2vh, 22px);
     }
     .menu-kicker {
-      font-size: 13px;
+      font-size: 12px;
       letter-spacing: 0.26em;
       color: var(--cyan);
       text-transform: uppercase;
-      margin-bottom: 6px;
+      margin-bottom: 4px;
     }
     .menu-title {
-      font-size: clamp(38px, 6vw, 68px);
+      font-size: clamp(38px, 5.8vw, 66px);
       font-weight: 700;
       line-height: 0.96;
       letter-spacing: 0.14em;
@@ -169,101 +168,120 @@
       text-shadow: 0 0 28px rgba(45, 226, 255, 0.45);
     }
     .menu-subtitle {
-      font-size: clamp(13px, 1.5vw, 16px);
+      font-size: clamp(12px, 1.4vw, 15px);
       letter-spacing: 0.18em;
       color: var(--amber);
-      margin-top: 8px;
+      margin-top: 6px;
       text-transform: uppercase;
     }
 
     .menu-nav {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      width: min(356px, 88vw);
+      gap: 9px;
+      width: min(472px, 92vw);
       margin: auto 0;
+    }
+    .menu-subgrid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .menu-subgrid .btn {
+      font-size: 12px;
+      padding: 9px 11px;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
     }
 
     .btn {
       font-family: 'Chakra Petch', sans-serif;
       font-weight: 700;
-      font-size: 16px;
-      letter-spacing: 0.12em;
+      font-size: 14px;
+      letter-spacing: 0.10em;
       text-transform: uppercase;
       color: var(--text);
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 12px 18px;
-      min-height: 44px;
+      padding: 10px 14px;
+      min-height: 42px;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+      gap: 8px;
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
       transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .btn:hover, .btn:focus-visible {
-      background: rgba(20, 44, 68, 0.92);
+      background: rgba(20, 44, 68, 0.96);
       border-color: var(--cyan);
-      box-shadow: 0 0 18px rgba(45, 226, 255, 0.35);
-      transform: translateX(4px);
+      box-shadow: 0 0 16px rgba(45, 226, 255, 0.35);
+      transform: translateX(3px);
       outline: none;
     }
     .btn-primary {
-      background: linear-gradient(135deg, rgba(16, 118, 152, 0.92), rgba(14, 62, 102, 0.92));
+      background: linear-gradient(135deg, rgba(16, 118, 152, 0.94), rgba(14, 62, 102, 0.94));
       border-color: var(--cyan);
-      font-size: 18px;
+      font-size: 16px;
+      min-height: 48px;
     }
     .btn-amber {
-      background: linear-gradient(135deg, rgba(180, 74, 18, 0.92), rgba(112, 34, 14, 0.92));
+      background: linear-gradient(135deg, rgba(180, 74, 18, 0.94), rgba(112, 34, 14, 0.94));
       border-color: var(--amber);
     }
     .btn-amber:hover {
       border-color: #ffb668;
-      box-shadow: 0 0 18px rgba(255, 138, 43, 0.45);
+      box-shadow: 0 0 16px rgba(255, 138, 43, 0.45);
+    }
+    .btn-violet {
+      background: linear-gradient(135deg, rgba(98, 36, 156, 0.92), rgba(46, 18, 86, 0.92));
+      border-color: var(--violet);
+    }
+    .btn-green {
+      background: linear-gradient(135deg, rgba(18, 120, 76, 0.92), rgba(12, 68, 48, 0.92));
+      border-color: var(--green);
     }
     .btn-small {
-      font-size: 13px;
-      padding: 8px 14px;
-      min-height: 36px;
+      font-size: 12px;
+      padding: 7px 12px;
+      min-height: 34px;
     }
 
     .menu-footer {
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
+      gap: 12px;
       align-items: center;
       justify-content: space-between;
-      font-size: 13px;
+      font-size: 12px;
       color: var(--muted);
     }
     .menu-badge {
-      background: rgba(12, 20, 34, 0.78);
+      background: rgba(10, 18, 30, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.14);
       padding: 6px 12px;
-      border-radius: 4px;
     }
 
-    /* Modals (Story, Worlds, Character, Settings, Pause, Victory, Defeat) */
+    /* Modals — solid/rgba panels without backdrop-filter over WebGL */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(3, 7, 14, 0.78);
-      backdrop-filter: blur(6px);
+      background: rgba(3, 7, 14, 0.84);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: 14px;
       pointer-events: auto;
       z-index: 40;
     }
     .modal-panel {
-      width: min(880px, 94vw);
-      max-height: calc(100dvh - 28px);
+      width: min(940px, 95vw);
+      max-height: calc(100dvh - 24px);
       overflow-y: auto;
       background: var(--bg-panel-strong);
       border: 1px solid var(--border-cyan);
-      box-shadow: 0 18px 54px rgba(0, 0, 0, 0.72), 0 0 28px rgba(45, 226, 255, 0.14);
+      box-shadow: 0 18px 54px rgba(0, 0, 0, 0.78), 0 0 28px rgba(45, 226, 255, 0.14);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
@@ -275,11 +293,11 @@
       justify-content: space-between;
       gap: 12px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-      padding-bottom: 12px;
+      padding-bottom: 10px;
     }
     .modal-title {
       margin: 0;
-      font-size: clamp(20px, 2.8vw, 28px);
+      font-size: clamp(19px, 2.6vw, 26px);
       letter-spacing: 0.12em;
       text-transform: uppercase;
       color: var(--cyan);
@@ -287,20 +305,20 @@
 
     .world-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 11px;
     }
     .world-card {
-      background: rgba(14, 22, 36, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 14px;
+      background: rgba(14, 22, 36, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 13px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
     .world-card.playable {
       border-color: var(--cyan);
-      box-shadow: inset 0 0 18px rgba(45, 226, 255, 0.10);
+      box-shadow: inset 0 0 16px rgba(45, 226, 255, 0.08);
     }
     .world-card-top {
       display: flex;
@@ -310,21 +328,21 @@
     }
     .world-name {
       font-weight: 700;
-      font-size: 16px;
+      font-size: 15px;
       letter-spacing: 0.08em;
     }
     .world-tag {
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       padding: 3px 7px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      border-radius: 3px;
     }
     .tag-live { background: rgba(50, 245, 155, 0.18); color: var(--green); border: 1px solid rgba(50, 245, 155, 0.45); }
+    .tag-clear { background: rgba(255, 210, 76, 0.20); color: #ffd24c; border: 1px solid rgba(255, 210, 76, 0.55); }
     .tag-soon { background: rgba(255, 255, 255, 0.08); color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.15); }
     .world-desc {
-      font-size: 13px;
+      font-size: 12px;
       color: var(--muted);
       line-height: 1.4;
       margin: 0;
@@ -333,41 +351,50 @@
     .path-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
+      gap: 10px;
     }
     .path-card {
-      background: rgba(14, 22, 36, 0.86);
+      background: rgba(14, 22, 36, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      padding: 14px;
+      padding: 12px;
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
     .path-card.active {
       border-color: var(--cyan);
-      background: rgba(18, 42, 66, 0.92);
+      background: rgba(18, 42, 66, 0.96);
     }
 
     .setting-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 8px 0;
+      gap: 14px;
+      padding: 7px 0;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 15px;
+      font-size: 14px;
     }
     .setting-row input[type="range"] {
       width: 180px;
       accent-color: var(--cyan);
     }
+    .field-input {
+      background: rgba(10, 18, 30, 0.95);
+      border: 1px solid var(--border-cyan);
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    .field-input:focus { border-color: var(--cyan); }
 
     /* HUD */
     #hud {
       position: fixed;
       inset: 0;
-      padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -377,7 +404,7 @@
 
     .hud-top {
       display: grid;
-      grid-template-columns: minmax(210px, 1fr) minmax(200px, 1.2fr) minmax(170px, 1fr);
+      grid-template-columns: minmax(210px, 1fr) minmax(220px, 1.25fr) minmax(190px, 1fr);
       align-items: start;
       gap: 12px;
     }
@@ -385,39 +412,38 @@
     .hud-box {
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 10px 14px;
-      backdrop-filter: blur(4px);
+      padding: 9px 13px;
     }
 
     .hud-world-name {
-      font-size: 12px;
+      font-size: 11px;
       letter-spacing: 0.18em;
       color: var(--cyan);
       text-transform: uppercase;
     }
     .hud-objective-title {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
       margin-top: 2px;
       line-height: 1.25;
     }
     .hud-objective-sub {
-      font-size: 12px;
+      font-size: 11px;
       color: var(--muted);
       margin-top: 3px;
     }
 
-    /* Compass + Boss Bar */
+    /* Compass + Boss Bar + Combo Banner */
     .hud-center-top {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
     }
     .compass-bar {
-      width: min(320px, 46vw);
+      width: min(330px, 46vw);
       background: var(--bg-panel);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       padding: 5px 12px;
       display: flex;
       align-items: center;
@@ -432,19 +458,19 @@
     }
 
     #boss-bar-wrap {
-      width: min(420px, 60vw);
-      background: rgba(20, 6, 14, 0.88);
-      border: 1px solid rgba(255, 46, 91, 0.65);
-      padding: 8px 12px;
+      width: min(440px, 60vw);
+      background: rgba(20, 6, 14, 0.94);
+      border: 1px solid rgba(255, 46, 91, 0.7);
+      padding: 7px 12px;
     }
     .boss-bar-label {
       display: flex;
       justify-content: space-between;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.1em;
       color: #ff7a99;
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
     .boss-bar-track {
       height: 10px;
@@ -458,41 +484,63 @@
       transition: width 0.12s linear;
     }
 
+    #combo-banner {
+      background: rgba(34, 14, 62, 0.94);
+      border: 1px solid #c48aff;
+      padding: 5px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: #f3e6ff;
+      box-shadow: 0 0 18px rgba(182, 76, 255, 0.45);
+    }
+
     .hud-top-right {
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 8px;
+      gap: 7px;
       pointer-events: auto;
     }
     .hud-actions-row {
       display: flex;
-      gap: 8px;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
     .hud-mini-btn {
       font-family: 'Chakra Petch', sans-serif;
       font-weight: 700;
-      font-size: 12px;
+      font-size: 11px;
       letter-spacing: 0.08em;
       color: var(--text);
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 7px 11px;
-      min-height: 36px;
+      padding: 6px 10px;
+      min-height: 34px;
       cursor: pointer;
     }
-    .hud-mini-btn:hover { background: rgba(24, 52, 78, 0.9); }
+    .hud-mini-btn:hover { background: rgba(24, 52, 78, 0.96); }
 
     .score-pill {
       background: var(--bg-panel);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 5px 12px;
-      font-size: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 5px 11px;
+      font-size: 12px;
       letter-spacing: 0.08em;
       pointer-events: none;
     }
+    #mp-pill {
+      background: rgba(12, 34, 52, 0.92);
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+    }
 
-    /* Center Crosshair & Prompts */
     #crosshair {
       position: fixed;
       left: 50%;
@@ -512,28 +560,28 @@
     #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
 
     #alert-banner {
-      background: rgba(160, 26, 22, 0.9);
+      background: rgba(160, 26, 22, 0.92);
       border: 1px solid #ff8a2b;
-      padding: 6px 16px;
-      font-size: 13px;
+      padding: 6px 15px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: #fff;
       pointer-events: none;
-      box-shadow: 0 0 20px rgba(255, 70, 30, 0.45);
+      box-shadow: 0 0 18px rgba(255, 70, 30, 0.45);
       text-align: center;
     }
 
     #interact-prompt {
       position: fixed;
-      bottom: 132px;
+      bottom: 136px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(8, 16, 28, 0.92);
+      background: rgba(8, 16, 28, 0.95);
       border: 1px solid var(--cyan);
       padding: 9px 18px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       letter-spacing: 0.08em;
       color: var(--text);
@@ -544,7 +592,7 @@
 
     #relay-progress-wrap {
       position: fixed;
-      bottom: 182px;
+      bottom: 186px;
       left: 50%;
       transform: translateX(-50%);
       width: 240px;
@@ -552,13 +600,13 @@
       border: 1px solid var(--cyan);
       padding: 8px 12px;
       text-align: center;
-      font-size: 13px;
+      font-size: 12px;
       z-index: 25;
     }
     .relay-track {
       height: 8px;
       background: rgba(255, 255, 255, 0.14);
-      margin-top: 6px;
+      margin-top: 5px;
     }
     #relay-fill {
       height: 100%;
@@ -566,23 +614,63 @@
       background: linear-gradient(90deg, var(--cyan), var(--green));
     }
 
-    /* Bottom HUD: Vitals + 8 Abilities */
+    /* Realm Zero Creator Toolbar */
+    #rz-toolbar {
+      position: fixed;
+      bottom: 112px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--bg-panel-strong);
+      border: 1px solid var(--cyan);
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      z-index: 26;
+      pointer-events: auto;
+      max-width: 94vw;
+    }
+    .rz-btn {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: rgba(16, 28, 44, 0.94);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 6px 9px;
+      cursor: pointer;
+    }
+    .rz-btn.active {
+      border-color: var(--cyan);
+      background: rgba(22, 74, 108, 0.96);
+      color: #fff;
+    }
+    .rz-btn.play-toggle {
+      border-color: var(--green);
+      background: rgba(18, 108, 72, 0.94);
+    }
+
+    /* Bottom HUD */
     .hud-bottom {
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
     }
 
     .vitals-panel {
-      width: min(270px, 44vw);
+      width: min(272px, 44vw);
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 10px 12px;
+      padding: 9px 11px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
     .bar-row {
       display: flex;
@@ -592,12 +680,12 @@
     .bar-meta {
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
+      font-size: 10px;
       letter-spacing: 0.08em;
       color: var(--muted);
     }
     .bar-track {
-      height: 8px;
+      height: 7px;
       background: rgba(255, 255, 255, 0.12);
       overflow: hidden;
     }
@@ -606,19 +694,20 @@
     #stam-fill { background: linear-gradient(90deg, #f5b638, #ffe07d); }
     #energy-fill { background: linear-gradient(90deg, #1698ff, #2de2ff); }
     #inf-fill { background: linear-gradient(90deg, #b64cff, #ff2e5b); }
+    #env-fill { background: linear-gradient(90deg, #38c4ff, #ff8a2b); }
 
     .abilities-bar {
       display: grid;
-      grid-template-columns: repeat(8, minmax(54px, 68px));
-      gap: 6px;
+      grid-template-columns: repeat(8, minmax(52px, 66px));
+      gap: 5px;
       pointer-events: auto;
     }
     .ability-slot {
       position: relative;
       background: var(--bg-panel);
-      border: 1px solid rgba(45, 226, 255, 0.34);
-      padding: 6px 4px;
-      min-height: 58px;
+      border: 1px solid rgba(45, 226, 255, 0.36);
+      padding: 5px 4px;
+      min-height: 56px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -628,17 +717,25 @@
       overflow: hidden;
     }
     .ability-slot:hover { border-color: var(--cyan); }
-    .ability-slot.on-cd { opacity: 0.56; border-color: rgba(255, 255, 255, 0.16); }
+    .ability-slot.on-cd { opacity: 0.54; border-color: rgba(255, 255, 255, 0.16); }
     .ability-slot.active-buff { border-color: var(--amber); box-shadow: 0 0 12px rgba(255, 138, 43, 0.55); }
     .ab-key {
       position: absolute;
       top: 2px;
       left: 4px;
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
       color: var(--cyan);
     }
-    .ab-icon { font-size: 17px; line-height: 1; }
+    .ab-lvl {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      font-size: 9px;
+      font-weight: 700;
+      color: #ffd24c;
+    }
+    .ab-icon { font-size: 16px; line-height: 1; }
     .ab-name {
       font-size: 9px;
       font-weight: 700;
@@ -650,11 +747,11 @@
     .ab-cd-mask {
       position: absolute;
       inset: 0;
-      background: rgba(5, 9, 16, 0.72);
+      background: rgba(5, 9, 16, 0.78);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       color: var(--amber);
     }
@@ -662,13 +759,13 @@
     /* Dialogue Overlay */
     #dialogue-box {
       position: fixed;
-      bottom: 24px;
+      bottom: 22px;
       left: 50%;
       transform: translateX(-50%);
       width: min(680px, 92vw);
       background: var(--bg-panel-strong);
       border: 1px solid var(--amber);
-      padding: 18px 20px;
+      padding: 16px 18px;
       z-index: 35;
       pointer-events: auto;
       display: flex;
@@ -676,14 +773,14 @@
       gap: 10px;
     }
     .dlg-speaker {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.16em;
       color: var(--amber);
       text-transform: uppercase;
     }
     .dlg-text {
-      font-size: 15px;
+      font-size: 14px;
       line-height: 1.48;
       margin: 0;
     }
@@ -694,13 +791,40 @@
       flex-wrap: wrap;
     }
 
+    /* Cinematic Cutscene Letterbox */
+    #cutscene-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 38;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .cinema-bar-top {
+      background: #03060c;
+      border-bottom: 1px solid rgba(45, 226, 255, 0.35);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .cinema-bar-bottom {
+      background: #03060c;
+      border-top: 1px solid rgba(255, 138, 43, 0.45);
+      padding: 18px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
     .controls-hint {
       position: fixed;
       right: 16px;
-      bottom: 84px;
-      background: rgba(8, 13, 22, 0.72);
+      bottom: 78px;
+      background: rgba(8, 13, 22, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 6px 10px;
+      padding: 5px 10px;
       font-size: 11px;
       color: var(--muted);
       pointer-events: none;
@@ -713,39 +837,20 @@
       .controls-hint { display: none; }
     }
     @media (max-height: 500px) {
-      #main-menu { padding: 12px 18px; }
-      .menu-brand { margin-top: 0; }
-      .menu-title { font-size: 34px; }
-      .menu-subtitle { font-size: 12px; margin-top: 4px; }
-      .menu-nav {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(220px, 280px));
-        width: auto;
-        gap: 8px;
-        margin: 8px 0;
-      }
-      .btn { font-size: 13px; padding: 8px 14px; min-height: 40px; }
-      .btn-primary { font-size: 14px; }
-      .menu-footer { font-size: 11px; }
-      .hud-box { padding: 6px 10px; }
-      .hud-objective-sub { display: none; }
-      .vitals-panel { padding: 7px 10px; gap: 4px; }
-      .ability-slot { min-height: 46px; padding: 4px 2px; }
-      .modal-backdrop { padding: 8px; align-items: flex-start; }
-      .modal-panel { max-height: calc(100dvh - 16px); padding: 10px 14px; gap: 8px; }
-      .modal-header { padding-bottom: 6px; }
-      .modal-title { font-size: 18px; }
-      .world-grid { grid-template-columns: repeat(3, minmax(170px, 1fr)); gap: 8px; }
-      .world-card { padding: 8px; gap: 4px; }
-      .world-desc { display: none; }
+      #main-menu { padding: 10px 16px; }
+      .menu-title { font-size: 32px; }
+      .menu-nav { width: min(480px, 92vw); gap: 6px; }
+      .btn { font-size: 12px; padding: 7px 10px; min-height: 36px; }
+      .controls-hint { display: none; }
     }
     @media (max-width: 540px) {
       .vitals-panel { width: 100%; }
       .abilities-bar { width: 100%; grid-template-columns: repeat(4, 1fr); }
+      .menu-subgrid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
-<body>
+<body data-state="title">
   <canvas id="game-canvas"></canvas>
   <div id="infection-vignette"></div>
   <div id="damage-flash"></div>
@@ -754,7 +859,7 @@
   <!-- Loading Gate -->
   <div id="loading-gate" data-gate="loading">
     <div class="loading-title">AFTERZERO</div>
-    <div style="font-size: 13px; letter-spacing: 0.2em; color: #2de2ff;">INITIALIZING FRACTURE ENGINE...</div>
+    <div style="font-size: 13px; letter-spacing: 0.2em; color: #2de2ff;">INITIALIZING FRACTURE UNIVERSE...</div>
     <div class="loading-bar-wrap"><div class="loading-bar"></div></div>
   </div>
 
@@ -762,23 +867,31 @@
     <!-- Main Menu -->
     <div id="main-menu" class="hidden">
       <div class="menu-brand">
-        <div class="menu-kicker">FRACTURE WORLDS // CHAPTER 1</div>
+        <div class="menu-kicker">AFTERXERO // 8 INTERCONNECTED DIMENSIONS</div>
         <h1 class="menu-title">AFTERZERO</h1>
         <div class="menu-subtitle">When The World Ends, Your World Begins.</div>
       </div>
 
       <nav class="menu-nav" aria-label="Main Menu">
-        <button id="btn-play" class="btn btn-primary" type="button"><span>PLAY — THE LAST HAVEN</span><span>▶</span></button>
-        <button id="btn-quick-impact" class="btn btn-amber" type="button"><span>DEPLOY: WORLD 1 IMPACT</span><span>⚡</span></button>
-        <button id="btn-story" class="btn" type="button"><span>STORY CAMPAIGN</span><span>CH. 1</span></button>
-        <button id="btn-worlds" class="btn" type="button"><span>WORLDS (8 DIMENSIONS)</span><span>1 / 8</span></button>
-        <button id="btn-character" class="btn" type="button"><span>CHARACTER &amp; EVOLUTION</span><span>LVL <b id="menu-level">1</b></span></button>
-        <button id="btn-settings" class="btn" type="button"><span>SETTINGS</span><span>⚙</span></button>
+        <button id="btn-play" data-start="true" class="btn btn-primary" type="button">
+          <span>PLAY — THE LAST HAVEN</span><span>▶</span>
+        </button>
+        <button id="btn-quick-impact" class="btn btn-amber" type="button">
+          <span>QUICK DEPLOY: WORLD 1 IMPACT</span><span>⚡</span>
+        </button>
+        <div class="menu-subgrid">
+          <button id="btn-worlds" class="btn" type="button"><span>8 DIMENSIONS</span><span>8 LIVE</span></button>
+          <button id="btn-story" class="btn" type="button"><span>STORY CAMPAIGN</span><span>8 CH.</span></button>
+          <button id="btn-multiplayer" class="btn btn-green" type="button"><span>MULTIPLAYER OPS</span><span>LIVE</span></button>
+          <button id="btn-realm-zero" class="btn btn-violet" type="button"><span>REALM ZERO</span><span>BUILD</span></button>
+          <button id="btn-character" class="btn" type="button"><span>VANGUARD &amp; LAB</span><span>LVL <b id="menu-level">1</b></span></button>
+          <button id="btn-settings" class="btn" type="button"><span>SETTINGS</span><span>⚙</span></button>
+        </div>
       </nav>
 
       <div class="menu-footer">
-        <div class="menu-badge" id="menu-controls-tip">WASD Move • Mouse Look • Left Click Attack • 1-8 Fracture Abilities • C Purge Infection</div>
-        <div class="menu-badge">HIGH SCORE: <b id="menu-highscore">0</b></div>
+        <div class="menu-badge" id="menu-controls-tip">WASD Move • Mouse Look • LMB Attack • 1-8 Fracture Abilities &amp; Combos • C Purge</div>
+        <div class="menu-badge">SHARDS: <b id="menu-shards">120</b> &bull; WORLDS CLEARED: <b id="menu-cleared">0</b>/8 &bull; BEST: <b id="menu-highscore">0</b></div>
       </div>
     </div>
 
@@ -788,7 +901,7 @@
         <div class="hud-box">
           <div class="hud-world-name" id="hud-world-label">THE LAST HAVEN</div>
           <div class="hud-objective-title" id="hud-obj-title">Explore The Last Haven</div>
-          <div class="hud-objective-sub" id="hud-obj-sub">Speak to Commander Vance or enter the IMPACT Portal</div>
+          <div class="hud-objective-sub" id="hud-obj-sub">Speak to Commander Vance or step into any Dimension Portal</div>
         </div>
 
         <div class="hud-center-top">
@@ -799,20 +912,24 @@
           </div>
           <div id="boss-bar-wrap" class="hidden">
             <div class="boss-bar-label">
-              <span>COLOSSAL SYMBIOTE BEHEMOTH</span>
+              <span id="boss-name-label">COLOSSAL SYMBIOTE BEHEMOTH</span>
               <span id="boss-hp-text">100%</span>
             </div>
             <div class="boss-bar-track"><div id="boss-bar-fill"></div></div>
           </div>
+          <div id="combo-banner" class="hidden">SINGULARITY SHATTER • x2.2</div>
           <div id="alert-banner" class="hidden">METEOR SHOWER INCOMING</div>
         </div>
 
         <div class="hud-top-right">
           <div class="hud-actions-row">
+            <button id="hud-btn-worlds" class="hud-mini-btn" type="button">WORLDS</button>
+            <button id="hud-btn-mp" class="hud-mini-btn" type="button">SQUAD</button>
             <button id="hud-btn-mute" class="hud-mini-btn" type="button">SFX: ON</button>
             <button id="hud-btn-pause" class="hud-mini-btn" type="button">MENU</button>
           </div>
-          <div class="score-pill">SCORE: <b id="hud-score">0</b> • LVL <b id="hud-level">1</b></div>
+          <div class="score-pill">SCORE: <b id="hud-score">0</b> &bull; LVL <b id="hud-level">1</b> &bull; SHARDS: <b id="hud-shards">120</b></div>
+          <div id="mp-pill" class="hidden">SQUAD OFFLINE</div>
         </div>
       </div>
 
@@ -823,7 +940,27 @@
         <div class="relay-track"><div id="relay-fill"></div></div>
       </div>
 
-      <div class="controls-hint" id="hud-controls-hint">LMB Attack • Shift Sprint • Space Jump • 1-8 Abilities • C Purge • Click Canvas for Mouse Look</div>
+      <!-- Realm Zero Interactive 3D Builder Toolbar -->
+      <div id="rz-toolbar" class="hidden">
+        <button class="rz-btn active" data-rz-piece="platform" type="button">PLATFORM</button>
+        <button class="rz-btn" data-rz-piece="tower" type="button">TOWER</button>
+        <button class="rz-btn" data-rz-piece="relay" type="button">RELAY</button>
+        <button class="rz-btn" data-rz-piece="jumppad" type="button">JUMPPAD</button>
+        <button class="rz-btn" data-rz-piece="purifier" type="button">PURIFIER</button>
+        <button class="rz-btn" data-rz-piece="spawner" type="button">SPAWNER</button>
+        <button class="rz-btn" data-rz-piece="hazard" type="button">HAZARD</button>
+        <button class="rz-btn" data-rz-piece="crystal" type="button">CRYSTAL</button>
+        <button class="rz-btn" data-rz-act="place" type="button" style="border-color:var(--cyan);">PLACE [B]</button>
+        <button class="rz-btn" data-rz-act="rotate" type="button">ROT</button>
+        <button class="rz-btn" data-rz-act="height_up" type="button">Y+</button>
+        <button class="rz-btn" data-rz-act="height_down" type="button">Y-</button>
+        <button class="rz-btn" data-rz-act="biome" type="button">BIOME</button>
+        <button class="rz-btn" data-rz-act="undo" type="button">UNDO</button>
+        <button class="rz-btn" data-rz-act="publish" type="button" style="border-color:var(--amber);">PUBLISH</button>
+        <button class="rz-btn play-toggle" id="rz-play-btn" data-rz-act="toggle_play" type="button">TEST PLAY</button>
+      </div>
+
+      <div class="controls-hint" id="hud-controls-hint">LMB Attack • Shift Sprint • Space Jump • 1-8 Abilities &amp; Combos (1→3, 4→5, 7→6) • C Purge</div>
 
       <div class="hud-bottom">
         <div class="vitals-panel">
@@ -843,6 +980,10 @@
             <div class="bar-meta"><span id="inf-stage-label">INFECTION: CLEAN</span><span id="inf-val">0% [C PURGE]</span></div>
             <div class="bar-track"><div id="inf-fill" class="bar-fill" style="width:0%"></div></div>
           </div>
+          <div class="bar-row hidden" id="env-bar-row">
+            <div class="bar-meta"><span id="env-label">THERMAL CORE</span><span id="env-val">100%</span></div>
+            <div class="bar-track"><div id="env-fill" class="bar-fill" style="width:100%"></div></div>
+          </div>
         </div>
 
         <div class="abilities-bar" id="abilities-bar"></div>
@@ -855,12 +996,30 @@
       <p class="dlg-text" id="dlg-text"></p>
       <div class="dlg-actions">
         <button id="dlg-next" class="btn btn-small btn-primary" type="button">NEXT</button>
-        <button id="dlg-deploy" class="btn btn-small btn-amber hidden" type="button">DEPLOY TO IMPACT</button>
+        <button id="dlg-deploy" class="btn btn-small btn-amber hidden" type="button">OPEN DIMENSIONS</button>
         <button id="dlg-close" class="btn btn-small" type="button">CLOSE</button>
       </div>
     </div>
 
-    <!-- Modal Backdrop (reused for Story, Worlds, Character, Settings, Pause, Victory, Defeat) -->
+    <!-- Cinematic Cutscene Letterbox -->
+    <div id="cutscene-overlay" class="hidden">
+      <div class="cinema-bar-top">
+        <div>
+          <div id="cs-kicker" style="font-size:11px; letter-spacing:0.2em; color:var(--cyan);">CHAPTER TRANSMISSION</div>
+          <div id="cs-title" style="font-size:18px; font-weight:700; letter-spacing:0.14em;">THE FALLING WORLD</div>
+        </div>
+        <button id="cs-skip" class="btn btn-small" type="button">SKIP [ESC]</button>
+      </div>
+      <div class="cinema-bar-bottom">
+        <div id="cs-speaker" style="font-size:13px; font-weight:700; letter-spacing:0.18em; color:var(--amber);">COMMANDER VANCE</div>
+        <div id="cs-line" style="font-size:16px; line-height:1.5; max-width:860px;"></div>
+        <div style="display:flex; justify-content:flex-end;">
+          <button id="cs-next" class="btn btn-small btn-primary" type="button">CONTINUE [SPACE]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Backdrop -->
     <div id="modal-backdrop" class="modal-backdrop hidden">
       <div class="modal-panel" id="modal-content"></div>
     </div>

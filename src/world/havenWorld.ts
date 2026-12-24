@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { cloneModel, type LoadedAssets } from '../core/assets.js';
-import type { PhysicsDebris } from '../types.js';
+import { WORLDS } from '../core/data.js';
+import type { PhysicsDebris, WorldId } from '../types.js';
 
 export interface ObstacleCylinder {
   x: number;
@@ -9,76 +10,39 @@ export interface ObstacleCylinder {
   height: number;
 }
 
+export interface HavenPortalNode {
+  worldId: WorldId;
+  name: string;
+  pos: THREE.Vector3;
+  vortexMat: THREE.ShaderMaterial;
+  ring: THREE.Object3D | null;
+  beacon: THREE.Mesh;
+}
+
 export interface HavenWorldContext {
   group: THREE.Group;
   obstacles: ObstacleCylinder[];
   debris: PhysicsDebris[];
   portalPos: THREE.Vector3;
+  portals: HavenPortalNode[];
   commanderPos: THREE.Vector3;
+  lyraPos: THREE.Vector3;
+  mpTerminalPos: THREE.Vector3;
+  armoryPos: THREE.Vector3;
   purifierPos: THREE.Vector3;
   arenaRadius: number;
+  setCompletedWorlds(count: number): void;
   update(dt: number, elapsed: number): void;
 }
 
-export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
-  const group = new THREE.Group();
-  group.name = 'World_LastHaven';
-  const obstacles: ObstacleCylinder[] = [];
-  const debris: PhysicsDebris[] = [];
-  const arenaRadius = 46;
-
-  // Main Sanctuary Plaza Floor
-  const floorGeo = new THREE.CylinderGeometry(arenaRadius + 4, arenaRadius + 6, 1.2, 48);
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: assets.textures.havenFloor,
-    roughness: 0.45,
-    metalness: 0.35,
-  });
-  const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.position.y = -0.6;
-  floor.receiveShadow = true;
-  group.add(floor);
-
-  // Glowing cyan concentric floor conduits
-  const ringMat = new THREE.MeshStandardMaterial({
-    color: 0x18c4e8,
-    emissive: 0x2de2ff,
-    emissiveIntensity: 1.5,
-    roughness: 0.25,
-    metalness: 0.5,
-  });
-  for (const r of [7.5, 19, 34]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.14, r + 0.14, 48), ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.025;
-    group.add(ring);
-  }
-
-  // Central Fracture Spire
-  const spire = cloneModel(assets.models.havenSpire);
-  spire.position.set(0, 0, 0);
-  group.add(spire);
-  obstacles.push({ x: 0, z: 0, radius: 4.3, height: 14 });
-
-  const spireCore = spire.getObjectByName('SpireCore');
-  const halo1 = spire.getObjectByName('HaloRing1');
-  const halo2 = spire.getObjectByName('HaloRing2');
-
-  // World 1: IMPACT Portal at (0, 0, -24)
-  const portalPos = new THREE.Vector3(0, 0, -24);
-  const portal = cloneModel(assets.models.worldPortal);
-  portal.position.copy(portalPos);
-  group.add(portal);
-  const portalRing = portal.getObjectByName('PortalRing');
-
-  // Swirling portal vortex disc
-  const vortexMat = new THREE.ShaderMaterial({
+function makePortalVortexMaterial(accentHex: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     transparent: true,
     side: THREE.DoubleSide,
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
-      uColorA: { value: new THREE.Color('#ff6a1a') },
+      uColorA: { value: new THREE.Color(accentHex) },
       uColorB: { value: new THREE.Color('#2de2ff') },
     },
     vertexShader: `
@@ -99,15 +63,127 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
         float a = atan(p.y, p.x);
         float swirl = sin(a * 5.0 - uTime * 3.5 + r * 6.0) * 0.5 + 0.5;
         float edge = 1.0 - smoothstep(0.68, 1.0, r);
-        vec3 col = mix(uColorB, uColorA, swirl * 0.75 + r * 0.25);
-        float alpha = edge * (0.45 + 0.4 * swirl);
-        gl_FragColor = vec4(col * 1.4, alpha);
+        vec3 col = mix(uColorB, uColorA, swirl * 0.78 + r * 0.22);
+        float alpha = edge * (0.48 + 0.42 * swirl);
+        gl_FragColor = vec4(col * 1.35, alpha);
       }
     `,
   });
-  const vortex = new THREE.Mesh(new THREE.CircleGeometry(2.05, 32), vortexMat);
-  vortex.position.set(portalPos.x, 3.0, portalPos.z);
-  group.add(vortex);
+}
+
+export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
+  const group = new THREE.Group();
+  group.name = 'World_LastHaven';
+  const obstacles: ObstacleCylinder[] = [];
+  const debris: PhysicsDebris[] = [];
+  const portals: HavenPortalNode[] = [];
+  const arenaRadius = 52;
+
+  // Main Sanctuary Plaza Floor
+  const floorGeo = new THREE.CylinderGeometry(arenaRadius + 4, arenaRadius + 6, 1.2, 48);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: assets.textures.havenFloor,
+    color: 0xffffff,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.position.y = -0.6;
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  // Glowing cyan concentric floor conduits
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: 0x18c4e8,
+    emissive: 0x2de2ff,
+    emissiveIntensity: 1.45,
+    roughness: 0.25,
+    metalness: 0.5,
+  });
+  for (const r of [7.5, 19, 34, 46]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.14, r + 0.14, 56), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.025;
+    group.add(ring);
+  }
+
+  // Central Fracture Spire
+  const spire = cloneModel(assets.models.havenSpire);
+  spire.position.set(0, 0, 0);
+  group.add(spire);
+  obstacles.push({ x: 0, z: 0, radius: 4.3, height: 14 });
+
+  const spireCore = spire.getObjectByName('SpireCore');
+  const halo1 = spire.getObjectByName('HaloRing1');
+  const halo2 = spire.getObjectByName('HaloRing2');
+
+  // Evolution monument orbiting shards around the Spire (brighten as worlds are cleared)
+  const monumentShards: THREE.Mesh[] = [];
+  const shardGeo = new THREE.OctahedronGeometry(0.45, 0);
+  for (let i = 0; i < 8; i++) {
+    const wMeta = WORLDS[i + 1];
+    const sMat = new THREE.MeshStandardMaterial({
+      color: 0x384b60,
+      emissive: new THREE.Color(wMeta.accent),
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      metalness: 0.7,
+    });
+    const shard = new THREE.Mesh(shardGeo, sMat);
+    const a = (i / 8) * Math.PI * 2;
+    shard.position.set(Math.cos(a) * 6.2, 6.4, Math.sin(a) * 6.2);
+    group.add(shard);
+    monumentShards.push(shard);
+  }
+
+  // Portal Nexus Arc: All 8 Apocalypses + Realm Zero Gate
+  const portalWorlds = WORLDS.filter((w) => w.id !== 'haven');
+  const vortexGeo = new THREE.CircleGeometry(1.75, 28);
+  const beaconGeo = new THREE.CylinderGeometry(0.18, 0.42, 16, 10, 1, true);
+
+  portalWorlds.forEach((w, idx) => {
+    // Spread across the northern semicircle from angle -150 deg to -30 deg
+    const frac = idx / (portalWorlds.length - 1);
+    const angle = -Math.PI * 0.88 + frac * Math.PI * 0.76; // arc in -Z hemisphere
+    const radius = w.id === 'impact' ? 24 : 33;
+    const px = Math.cos(angle) * radius;
+    const pz = Math.sin(angle) * radius;
+    const pos = new THREE.Vector3(w.id === 'impact' ? 0 : px, 0, w.id === 'impact' ? -24 : pz);
+
+    const portal = cloneModel(assets.models.worldPortal);
+    portal.position.copy(pos);
+    portal.scale.setScalar(w.id === 'impact' ? 1.05 : 0.86);
+    portal.lookAt(0, 0, 0);
+    group.add(portal);
+
+    const vortexMat = makePortalVortexMaterial(w.accent);
+    const vortex = new THREE.Mesh(vortexGeo, vortexMat);
+    vortex.position.set(pos.x, w.id === 'impact' ? 3.0 : 2.55, pos.z);
+    vortex.lookAt(0, vortex.position.y, 0);
+    group.add(vortex);
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(w.accent),
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.set(pos.x, 8, pos.z);
+    group.add(beacon);
+
+    portals.push({
+      worldId: w.id,
+      name: w.name,
+      pos,
+      vortexMat,
+      ring: portal.getObjectByName('PortalRing') ?? null,
+      beacon,
+    });
+  });
+
+  const portalPos = portals.find((p) => p.worldId === 'impact')?.pos.clone() ?? new THREE.Vector3(0, 0, -24);
 
   // Mission HQ with Commander Vance at (-14, 0, -10)
   const commanderPos = new THREE.Vector3(-14, 0, -10);
@@ -117,7 +193,6 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
   group.add(commander);
   obstacles.push({ x: commanderPos.x, z: commanderPos.z, radius: 0.7, height: 2.0 });
 
-  // Mission HQ Holo-Console
   const hqBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b2534, metalness: 0.7, roughness: 0.35 });
   const hqGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffa834,
@@ -136,6 +211,72 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
   hqHolo.position.set(hqDesk.position.x, 1.75, hqDesk.position.z);
   group.add(hqHolo);
 
+  // Dr. Lyra Chen & Fracture Research Lab at (-18, 0, 10)
+  const lyraPos = new THREE.Vector3(-18, 0, 10);
+  const lyra = cloneModel(assets.models.npcCommander);
+  lyra.position.copy(lyraPos);
+  lyra.rotation.y = Math.PI * 0.7;
+  group.add(lyra);
+  obstacles.push({ x: lyraPos.x, z: lyraPos.z, radius: 0.7, height: 2.0 });
+
+  const labGroup = new THREE.Group();
+  labGroup.position.set(lyraPos.x - 2.4, 0, lyraPos.z + 1.2);
+  const labPedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 1.1, 12), hqBaseMat);
+  labPedestal.position.y = 0.55;
+  const labTubeMat = new THREE.MeshStandardMaterial({
+    color: 0x32f59b,
+    emissive: 0x2de2ff,
+    emissiveIntensity: 0.9,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.12,
+    metalness: 0.2,
+  });
+  const labTube = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 2.8, 16), labTubeMat);
+  labTube.position.y = 2.4;
+  const labCrystal = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.5, 0),
+    new THREE.MeshStandardMaterial({ color: 0xb64cff, emissive: 0xb64cff, emissiveIntensity: 2.0, roughness: 0.2 })
+  );
+  labCrystal.position.y = 2.4;
+  labGroup.add(labPedestal, labTube, labCrystal);
+  group.add(labGroup);
+  obstacles.push({ x: labGroup.position.x, z: labGroup.position.z, radius: 1.8, height: 3.8 });
+
+  // Multiplayer Ops Relay Terminal at (18, 0, 10)
+  const mpTerminalPos = new THREE.Vector3(18, 0, 10);
+  const mpGroup = new THREE.Group();
+  mpGroup.position.copy(mpTerminalPos);
+  const mpBase = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 0.45, 8), hqBaseMat);
+  mpBase.position.y = 0.22;
+  const mpPillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.4, 0.7), hqBaseMat);
+  mpPillar.position.y = 1.4;
+  const mpGlobeMat = new THREE.MeshStandardMaterial({
+    color: 0x2de2ff,
+    emissive: 0x2de2ff,
+    emissiveIntensity: 1.9,
+    wireframe: true,
+  });
+  const mpGlobe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), mpGlobeMat);
+  mpGlobe.position.y = 3.35;
+  mpGroup.add(mpBase, mpPillar, mpGlobe);
+  group.add(mpGroup);
+  obstacles.push({ x: mpTerminalPos.x, z: mpTerminalPos.z, radius: 1.9, height: 3.6 });
+
+  // Armory & Customization Station at (11, 0, 18)
+  const armoryPos = new THREE.Vector3(11, 0, 18);
+  const armoryGroup = new THREE.Group();
+  armoryGroup.position.copy(armoryPos);
+  const armPad = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.0, 0.35, 16), hqBaseMat);
+  armPad.position.y = 0.175;
+  const armFrame = new THREE.Mesh(
+    new THREE.TorusGeometry(1.35, 0.12, 8, 24, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0xffd24c, emissive: 0xffa834, emissiveIntensity: 1.3, roughness: 0.25 })
+  );
+  armFrame.position.y = 0.4;
+  armoryGroup.add(armPad, armFrame);
+  group.add(armoryGroup);
+
   // Bio-Purifier Med-Station at (0, 0, 13)
   const purifierPos = new THREE.Vector3(0, 0, 13);
   const purMat = new THREE.MeshStandardMaterial({
@@ -153,7 +294,7 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
   purRing.position.set(purifierPos.x, 0.24, purifierPos.z);
   group.add(purRing);
 
-  // Ability Training Area at (15, 0, -8) with interactive physics cubes
+  // Ability Training Area at (16, 0, -7) with interactive physics cubes
   const cubeMat = new THREE.MeshStandardMaterial({
     color: 0x29445e,
     emissive: 0x1680b8,
@@ -182,58 +323,118 @@ export function createHavenWorld(assets: LoadedAssets): HavenWorldContext {
     });
   }
 
-  // Perimeter Futuristic Bastion Architecture
+  // Ambient Patrolling Haven Security Drones (living settlement feel)
+  const drones: Array<{ mesh: THREE.Group; radius: number; speed: number; phase: number; height: number }> = [];
+  const droneBodyMat = new THREE.MeshStandardMaterial({ color: 0xd0e4f7, metalness: 0.7, roughness: 0.25 });
+  const droneEyeMat = new THREE.MeshStandardMaterial({ color: 0x2de2ff, emissive: 0x2de2ff, emissiveIntensity: 2.2 });
+  for (let i = 0; i < 4; i++) {
+    const dg = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), droneBodyMat);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 0.28), hqBaseMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), droneEyeMat);
+    eye.position.z = 0.34;
+    dg.add(hull, wing, eye);
+    group.add(dg);
+    drones.push({
+      mesh: dg,
+      radius: 14 + i * 7,
+      speed: 0.24 + (i % 2) * 0.14,
+      phase: i * 1.57,
+      height: 5.5 + (i % 3) * 2.2,
+    });
+  }
+
+  // Perimeter Futuristic Bastion Architecture (composite multi-tier towers)
   const towerMat = new THREE.MeshStandardMaterial({
     map: assets.textures.buildingFacade,
-    color: 0x8fb2cf,
-    roughness: 0.42,
-    metalness: 0.55,
+    color: 0xffffff,
+    roughness: 0.45,
+    metalness: 0.5,
   });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3e, metalness: 0.72, roughness: 0.32 });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x2de2ff,
     emissive: 0x2de2ff,
-    emissiveIntensity: 1.3,
+    emissiveIntensity: 1.35,
     roughness: 0.2,
   });
-  const towerCount = 12;
+  const towerCount = 14;
   for (let i = 0; i < towerCount; i++) {
     const a = (i / towerCount) * Math.PI * 2 + 0.14;
-    const dist = arenaRadius + 2.5;
+    const dist = arenaRadius + 3.0;
     const tx = Math.cos(a) * dist;
     const tz = Math.sin(a) * dist;
-    const h = 14 + (i % 3) * 8;
+    const h = 16 + (i % 3) * 9;
     const w = 5.5 + (i % 2) * 2.2;
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, 4.2), towerMat);
-    tower.position.set(tx, h * 0.5, tz);
-    tower.lookAt(0, h * 0.5, 0);
-    tower.castShadow = false;
-    tower.receiveShadow = true;
-    group.add(tower);
+    const tGroup = new THREE.Group();
+    tGroup.position.set(tx, 0, tz);
+    tGroup.lookAt(0, 0, 0);
 
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, h * 0.78, 0.28), trimMat);
-    strip.position.set(Math.cos(a) * (dist - 2.25), h * 0.5, Math.sin(a) * (dist - 2.25));
-    group.add(strip);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 4.2), towerMat);
+    body.position.y = h * 0.5;
+    body.receiveShadow = true;
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 2.2, 3.2), capMat);
+    crown.position.y = h + 1.1;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, h * 0.8, 0.28), trimMat);
+    strip.position.set(0, h * 0.5, 2.18);
+    tGroup.add(body, crown, strip);
+    group.add(tGroup);
   }
+
+  let completedCount = 0;
 
   return {
     group,
     obstacles,
     debris,
     portalPos,
+    portals,
     commanderPos,
+    lyraPos,
+    mpTerminalPos,
+    armoryPos,
     purifierPos,
     arenaRadius,
+    setCompletedWorlds(count: number) {
+      completedCount = count;
+      monumentShards.forEach((sh, i) => {
+        const mat = sh.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = i < count ? 2.4 : 0.35;
+      });
+    },
     update(dt: number, elapsed: number) {
-      vortexMat.uniforms.uTime.value = elapsed;
+      for (const p of portals) {
+        p.vortexMat.uniforms.uTime.value = elapsed;
+        if (p.ring) p.ring.rotation.y += dt * 0.9;
+      }
       if (spireCore) {
-        spireCore.rotation.y += dt * 0.65;
+        spireCore.rotation.y += dt * (0.65 + completedCount * 0.12);
         spireCore.position.y = 7.6 + Math.sin(elapsed * 1.8) * 0.35;
       }
       if (halo1) halo1.rotation.z += dt * 0.45;
       if (halo2) halo2.rotation.x -= dt * 0.6;
-      if (portalRing) portalRing.rotation.y += dt * 0.9;
+
+      monumentShards.forEach((sh, i) => {
+        const a = (i / 8) * Math.PI * 2 + elapsed * 0.25;
+        sh.position.set(Math.cos(a) * 6.2, 6.2 + Math.sin(elapsed * 2 + i) * 0.45, Math.sin(a) * 6.2);
+        sh.rotation.y += dt * 1.4;
+      });
+
       hqHolo.rotation.y += dt * 1.1;
       hqHolo.position.y = 1.75 + Math.sin(elapsed * 2.4) * 0.14;
+      labCrystal.rotation.y -= dt * 1.5;
+      labCrystal.position.y = 2.4 + Math.sin(elapsed * 2.2) * 0.15;
+      mpGlobe.rotation.y += dt * 0.8;
+      mpGlobe.rotation.x += dt * 0.35;
+
+      for (const d of drones) {
+        const a = elapsed * d.speed + d.phase;
+        const nx = Math.cos(a) * d.radius;
+        const nz = Math.sin(a) * d.radius;
+        const ny = d.height + Math.sin(elapsed * 2.1 + d.phase) * 0.55;
+        d.mesh.position.set(nx, ny, nz);
+        d.mesh.lookAt(Math.cos(a + 0.2) * d.radius, ny, Math.sin(a + 0.2) * d.radius);
+      }
     },
   };
 }

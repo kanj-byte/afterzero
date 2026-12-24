@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { ABILITIES } from '../core/data.js';
-import type { ArchitectBlock, EvolutionPath, PhysicsDebris } from '../types.js';
+import {
+  detectAbilityCombo,
+  getAbilityCooldownMultiplier,
+  getAbilityPowerMultiplier,
+} from '../core/rules.js';
+import type { AbilityComboDef, ArchitectBlock, EvolutionPath, PhysicsDebris } from '../types.js';
 import type { PlayerController } from '../entities/player.js';
 import type { EnemyManager } from '../entities/enemies.js';
 
@@ -31,6 +36,8 @@ export class FractureAbilitySystem {
   private activePortal: LinkedPortal | null = null;
   private activeTimeDome: TimeDome | null = null;
   private gravityVfx: GravityFieldVfx[] = [];
+  private lastCastSlot: number | null = null;
+  private lastCastTime = -999;
 
   constructor() {
     this.group.name = 'FractureAbilitiesGroup';
@@ -56,6 +63,7 @@ export class FractureAbilitySystem {
     }
     this.gravityVfx = [];
     this.cooldowns.fill(0);
+    this.lastCastSlot = null;
   }
 
   public getTimeSlowPos(): THREE.Vector3 | null {
@@ -64,15 +72,19 @@ export class FractureAbilitySystem {
 
   public cast(
     slot: number,
+    elapsed: number,
     player: PlayerController,
     path: EvolutionPath,
+    abilityLevels: number[],
     debris: PhysicsDebris[],
     enemies: EnemyManager | null,
     callbacks: {
       onSound: (slot: number) => void;
       onShockwave: (pos: THREE.Vector3, color: number, maxRadius: number) => void;
+      onBurst: (pos: THREE.Vector3, color: number, count?: number) => void;
       onEnemyKilled: (kind: string, pos: THREE.Vector3) => void;
       onCameraShake: (amount: number) => void;
+      onComboTriggered: (combo: AbilityComboDef) => void;
     }
   ): boolean {
     const idx = slot - 1;
@@ -81,19 +93,34 @@ export class FractureAbilitySystem {
     if (this.cooldowns[idx] > 0) return false;
     if (player.energy < cfg.energyCost) return false;
 
+    const abilityLevel = abilityLevels[idx] ?? 1;
+    const powerMult = getAbilityPowerMultiplier(abilityLevel);
+    const cdMult = getAbilityCooldownMultiplier(abilityLevel, path, player.surgeTimer > 0);
+
+    // Check for Fracture Ability Combinations!
+    const combo = detectAbilityCombo(this.lastCastSlot, this.lastCastTime, slot, elapsed, 5.0);
+    this.lastCastSlot = slot;
+    this.lastCastTime = elapsed;
+
     player.energy -= cfg.energyCost;
-    const cdMult = (path === 'fractured' ? 0.8 : 1.0) * (player.surgeTimer > 0 ? 0.55 : 1.0);
     this.cooldowns[idx] = cfg.cooldown * cdMult;
     callbacks.onSound(slot);
 
     const fwd = player.getForwardDirection();
-    const dmgMult = player.getDamageMultiplier(path);
+    const dmgMult = player.getDamageMultiplier(path) * powerMult * (combo ? combo.bonusMultiplier : 1.0);
+
+    if (combo) {
+      callbacks.onComboTriggered(combo);
+      callbacks.onCameraShake(0.45);
+    }
 
     switch (slot) {
       case 1: {
-        // GRAVITY SHIFT: Lift nearby debris & enemies into zero-G, then slam
+        // GRAVITY SHIFT: Lift debris & enemies into zero-G + grant personal low-G leap boost!
         const fieldCenter = player.pos.clone().addScaledVector(fwd, 5.5);
-        const radius = 11.5;
+        const radius = 11.5 * (1 + (abilityLevel - 1) * 0.12);
+        player.lowGravTimer = 3.2;
+
         for (const d of debris) {
           if (d.mesh.position.distanceTo(fieldCenter) < radius) {
             d.liftedTimer = 2.6;
@@ -106,7 +133,7 @@ export class FractureAbilitySystem {
           for (const e of enemies.enemies) {
             if (!e.dead && e.pos.distanceTo(fieldCenter) < radius) {
               e.liftedTimer = e.kind === 'behemoth' ? 1.5 : 2.6;
-              const killed = enemies.damageEnemy(e, 22 * dmgMult);
+              const killed = enemies.damageEnemy(e, 24 * dmgMult);
               if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
@@ -123,6 +150,7 @@ export class FractureAbilitySystem {
         this.group.add(gMesh);
         this.gravityVfx.push({ mesh: gMesh, ttl: 2.6 });
         callbacks.onShockwave(fieldCenter, 0x9b6bff, radius);
+        callbacks.onBurst(fieldCenter, 0x9b6bff, 18);
         break;
       }
 
@@ -133,9 +161,9 @@ export class FractureAbilitySystem {
           this.group.remove(this.activePortal.exitMesh);
         }
         const entryPos = player.pos.clone().addScaledVector(fwd, 2.4);
-        entryPos.y = 0;
-        const exitPos = player.pos.clone().addScaledVector(fwd, 17.5);
-        exitPos.y = 0;
+        entryPos.y = player.pos.y;
+        const exitPos = player.pos.clone().addScaledVector(fwd, 17.5 + (abilityLevel - 1) * 3);
+        exitPos.y = player.pos.y;
 
         const pGeo = new THREE.TorusGeometry(1.35, 0.14, 10, 24);
         const entryMat = new THREE.MeshStandardMaterial({
@@ -149,10 +177,10 @@ export class FractureAbilitySystem {
           emissiveIntensity: 2.6,
         });
         const entryMesh = new THREE.Mesh(pGeo, entryMat);
-        entryMesh.position.set(entryPos.x, 1.55, entryPos.z);
+        entryMesh.position.set(entryPos.x, entryPos.y + 1.55, entryPos.z);
         entryMesh.rotation.y = player.camYaw;
         const exitMesh = new THREE.Mesh(pGeo, exitMat);
-        exitMesh.position.set(exitPos.x, 1.55, exitPos.z);
+        exitMesh.position.set(exitPos.x, exitPos.y + 1.55, exitPos.z);
         exitMesh.rotation.y = player.camYaw;
 
         this.group.add(entryMesh, exitMesh);
@@ -161,25 +189,27 @@ export class FractureAbilitySystem {
           exitPos,
           entryMesh,
           exitMesh,
-          ttl: 11,
+          ttl: 12 + (abilityLevel - 1) * 2,
           teleportCooldown: 0.2,
         };
-        callbacks.onShockwave(entryPos, 0x2de2ff, 4.2);
-        callbacks.onShockwave(exitPos, 0xff8a2b, 4.2);
+        callbacks.onShockwave(entryPos, 0x2de2ff, 4.5);
+        callbacks.onShockwave(exitPos, 0xff8a2b, 4.5);
+        callbacks.onBurst(entryPos, 0x2de2ff, 12);
+        callbacks.onBurst(exitPos, 0xff8a2b, 12);
         break;
       }
 
       case 3: {
-        // ENERGY PULSE: Radial shockwave pushing enemies & launching debris
-        const radius = 12.5;
+        // ENERGY PULSE: Radial shockwave + Singularity Shatter / Rift Barrage combos!
+        const radius = (combo?.id === 'singularity_shatter' ? 16.5 : 12.5) * (1 + (abilityLevel - 1) * 0.1);
         for (const d of debris) {
           const delta = d.mesh.position.clone().sub(player.pos);
           const dist = delta.length();
           if (dist < radius && dist > 0.05) {
             delta.normalize();
-            const boost = d.liftedTimer > 0 ? 34 : 22; // Combo bonus with Gravity Shift!
+            const boost = d.liftedTimer > 0 || combo?.id === 'singularity_shatter' ? 38 : 24;
             d.liftedTimer = 0;
-            d.vel.set(delta.x * boost, 7.5, delta.z * boost);
+            d.vel.set(delta.x * boost, 8.5, delta.z * boost);
             d.rotVel.set(5, 6, 4);
             d.thrownByPlayer = true;
           }
@@ -192,14 +222,31 @@ export class FractureAbilitySystem {
             const dist = delta.length();
             if (dist < radius) {
               const dir = dist > 0.05 ? delta.normalize() : fwd;
-              const comboDmg = e.liftedTimer > 0 ? 55 : 34;
-              const killed = enemies.damageEnemy(e, comboDmg * dmgMult, dir, 18);
+              const baseDmg = e.liftedTimer > 0 ? 55 : 34;
+              const killed = enemies.damageEnemy(e, baseDmg * dmgMult, dir, 18);
               if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
-        callbacks.onShockwave(player.pos, 0x2de2ff, radius);
+        const waveCol = combo?.id === 'singularity_shatter' ? 0xc48aff : 0x2de2ff;
+        callbacks.onShockwave(player.pos, waveCol, radius);
+        callbacks.onBurst(player.pos, waveCol, 22);
         callbacks.onCameraShake(0.35);
+
+        // RIFT BARRAGE combo: secondary shockwave erupts from active exit portal!
+        if (combo?.id === 'rift_barrage' && this.activePortal) {
+          const ep = this.activePortal.exitPos;
+          callbacks.onShockwave(ep, 0xff8a2b, 12);
+          callbacks.onBurst(ep, 0xff8a2b, 20);
+          if (enemies) {
+            for (const e of enemies.enemies) {
+              if (!e.dead && e.pos.distanceTo(ep) < 12) {
+                const killed = enemies.damageEnemy(e, 48 * powerMult, fwd, 14);
+                if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+              }
+            }
+          }
+        }
         break;
       }
 
@@ -216,12 +263,11 @@ export class FractureAbilitySystem {
           wireframe: true,
           depthWrite: false,
         });
-        const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(14, 18, 12), domeMat);
+        const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(14.5, 18, 12), domeMat);
         domeMesh.position.copy(domePos);
         this.group.add(domeMesh);
-        this.activeTimeDome = { pos: domePos, mesh: domeMesh, ttl: 4.8 };
+        this.activeTimeDome = { pos: domePos, mesh: domeMesh, ttl: 5.0 + (abilityLevel - 1) * 1.2 };
 
-        // Rewind player to ~2.5s ago
         if (player.history.length > 0) {
           const idxBack = Math.max(0, player.history.length - 24);
           const sample = player.history[idxBack];
@@ -229,41 +275,55 @@ export class FractureAbilitySystem {
           player.hp = Math.min(player.maxHp, Math.max(player.hp, sample.hp));
           player.syncTransform();
         }
-        callbacks.onShockwave(player.pos, 0xffd24c, 12);
+        callbacks.onShockwave(player.pos, 0xffd24c, 12.5);
+        callbacks.onBurst(player.pos, 0xffd24c, 16);
         break;
       }
 
       case 5: {
-        // PHASE DASH: Instant blink forward + invuln + damage along path
+        // PHASE DASH: Intangible blink forward through obstacles + Chrono Blitz combo!
         const startPos = player.pos.clone();
-        const dashDist = 11.0;
+        const dashDist = 11.5 + (abilityLevel - 1) * 1.8;
         const target = player.pos.clone().addScaledVector(fwd, dashDist);
         player.pos.x = target.x;
         player.pos.z = target.z;
-        player.invulnTimer = Math.max(player.invulnTimer, 0.55);
+        player.invulnTimer = Math.max(player.invulnTimer, 0.6);
+        player.phaseTimer = 0.45;
         player.syncTransform();
+
+        if (combo?.id === 'chrono_blitz') {
+          // Reset dash cooldown and trigger temporal afterimage blast at startPos!
+          this.cooldowns[4] = 0.5;
+          callbacks.onShockwave(startPos, 0xffd24c, 9.5);
+          callbacks.onBurst(startPos, 0xffd24c, 18);
+        }
 
         if (enemies) {
           for (const e of enemies.enemies) {
             if (e.dead) continue;
-            // Distance to dash segment
             const mid = startPos.clone().lerp(player.pos, 0.5);
-            if (e.pos.distanceTo(mid) < 6.2) {
-              const killed = enemies.damageEnemy(e, 26 * dmgMult, fwd, 9);
+            if (e.pos.distanceTo(mid) < 6.8) {
+              const killed = enemies.damageEnemy(e, 28 * dmgMult, fwd, 10);
               if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
             }
           }
         }
         callbacks.onShockwave(startPos, 0x52f7ff, 3.2);
-        callbacks.onShockwave(player.pos, 0x52f7ff, 4.4);
+        callbacks.onShockwave(player.pos, 0x52f7ff, 4.8);
+        callbacks.onBurst(player.pos, 0x52f7ff, 14);
         break;
       }
 
       case 6: {
-        // ENERGY SHIELD: Protective barrier absorbing 80 damage & blocking infection
-        player.shieldHp = 85;
-        player.shieldTimer = 6.5;
-        callbacks.onShockwave(player.pos, 0x32f59b, 4.5);
+        // ENERGY SHIELD: Protective barrier + Aegis Fortress combo with Architect!
+        const isAegis = combo?.id === 'aegis_fortress';
+        player.shieldHp = Math.round((isAegis ? 160 : 90) * powerMult);
+        player.shieldTimer = isAegis ? 9.0 : 6.8;
+        if (isAegis) {
+          player.hp = Math.min(player.maxHp, player.hp + 20);
+        }
+        callbacks.onShockwave(player.pos, 0x32f59b, isAegis ? 9.0 : 4.8);
+        callbacks.onBurst(player.pos, 0x32f59b, isAegis ? 22 : 12);
         break;
       }
 
@@ -271,15 +331,15 @@ export class FractureAbilitySystem {
         // ARCHITECT: Spawn a solid hard-light platform ahead of player
         const pPos = player.pos.clone().addScaledVector(fwd, 4.2);
         const py = Math.max(1.2, player.pos.y + 1.2);
-        const w = 4.4;
+        const w = 4.6 + (abilityLevel - 1) * 0.6;
         const h = 0.55;
-        const d = 4.4;
+        const d = 4.6 + (abilityLevel - 1) * 0.6;
         const mat = new THREE.MeshStandardMaterial({
           color: 0x39a8ff,
           emissive: 0x2de2ff,
           emissiveIntensity: 1.25,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.74,
           roughness: 0.2,
           metalness: 0.4,
         });
@@ -296,22 +356,33 @@ export class FractureAbilitySystem {
           minZ: pPos.z - d * 0.5,
           maxZ: pPos.z + d * 0.5,
           topY: py + h * 0.5,
-          ttl: 14,
+          ttl: 16 + (abilityLevel - 1) * 4,
         });
-        if (this.architectBlocks.length > 4) {
+        if (this.architectBlocks.length > 5) {
           const old = this.architectBlocks.shift()!;
           this.group.remove(old.mesh);
         }
-        callbacks.onShockwave(new THREE.Vector3(pPos.x, py, pPos.z), 0x63b8ff, 4.5);
+        callbacks.onShockwave(new THREE.Vector3(pPos.x, py, pPos.z), 0x63b8ff, 4.8);
+        callbacks.onBurst(new THREE.Vector3(pPos.x, py, pPos.z), 0x63b8ff, 12);
         break;
       }
 
       case 8: {
-        // FRACTURE SURGE: Overcharge buff for 8s
-        player.surgeTimer = 8.0;
+        // FRACTURE SURGE: Overcharge buff + Apex Fracture burst if Stage 4 Symbiote!
+        player.surgeTimer = 8.0 + (abilityLevel - 1) * 2.0;
         player.stamina = 100;
-        callbacks.onShockwave(player.pos, 0xff8a2b, 9.5);
-        callbacks.onCameraShake(0.42);
+        const isApex = player.getInfectionStage() >= 4;
+        if (isApex && enemies) {
+          for (const e of enemies.enemies) {
+            if (!e.dead && e.pos.distanceTo(player.pos) < 15) {
+              const killed = enemies.damageEnemy(e, 65 * powerMult, e.pos.clone().sub(player.pos).normalize(), 16);
+              if (killed) callbacks.onEnemyKilled(e.kind, e.pos);
+            }
+          }
+        }
+        callbacks.onShockwave(player.pos, isApex ? 0xff2e5b : 0xff8a2b, isApex ? 15 : 10);
+        callbacks.onBurst(player.pos, isApex ? 0xff2e5b : 0xff8a2b, 26);
+        callbacks.onCameraShake(0.45);
         break;
       }
     }
@@ -327,14 +398,12 @@ export class FractureAbilitySystem {
     onEnemyKilled: (kind: string, pos: THREE.Vector3) => void,
     onPortalTeleport: () => void
   ): void {
-    // Tick cooldowns
     for (let i = 0; i < this.cooldowns.length; i++) {
       if (this.cooldowns[i] > 0) {
         this.cooldowns[i] = Math.max(0, this.cooldowns[i] - dt);
       }
     }
 
-    // Update Architect blocks
     for (let i = this.architectBlocks.length - 1; i >= 0; i--) {
       const b = this.architectBlocks[i];
       b.ttl -= dt;
@@ -343,11 +412,10 @@ export class FractureAbilitySystem {
         (b.mesh.material as THREE.Material).dispose();
         this.architectBlocks.splice(i, 1);
       } else if (b.ttl < 2.0) {
-        (b.mesh.material as THREE.MeshStandardMaterial).opacity = (b.ttl / 2.0) * 0.72;
+        (b.mesh.material as THREE.MeshStandardMaterial).opacity = (b.ttl / 2.0) * 0.74;
       }
     }
 
-    // Update Rift Portal & Teleportation
     if (this.activePortal) {
       const p = this.activePortal;
       p.ttl -= dt;
@@ -373,7 +441,6 @@ export class FractureAbilitySystem {
         }
       }
 
-      // Redirect moving debris through Rift Portal!
       for (const d of debris) {
         if (d.vel.lengthSq() > 4) {
           const dEntry = Math.hypot(d.mesh.position.x - p.entryPos.x, d.mesh.position.z - p.entryPos.z);
@@ -385,13 +452,11 @@ export class FractureAbilitySystem {
       }
 
       if (p.ttl <= 0) {
-        this.group.remove(p.entryMesh);
-        this.group.remove(p.exitMesh);
+        this.group.remove(p.entryMesh, p.exitMesh);
         this.activePortal = null;
       }
     }
 
-    // Update Time Echo dome
     if (this.activeTimeDome) {
       this.activeTimeDome.ttl -= dt;
       this.activeTimeDome.mesh.rotation.y += dt * 0.65;
@@ -402,7 +467,6 @@ export class FractureAbilitySystem {
       }
     }
 
-    // Update Gravity Shift VFX
     for (let i = this.gravityVfx.length - 1; i >= 0; i--) {
       const gv = this.gravityVfx[i];
       gv.ttl -= dt;
@@ -423,7 +487,7 @@ export class FractureAbilitySystem {
         d.mesh.rotation.x += d.rotVel.x * dt;
         d.mesh.rotation.y += d.rotVel.y * dt;
         if (d.liftedTimer <= 0) {
-          d.vel.y = -18; // Slam!
+          d.vel.y = -18;
         }
         continue;
       }
@@ -447,13 +511,17 @@ export class FractureAbilitySystem {
         if (d.vel.lengthSq() < 1.5) d.thrownByPlayer = false;
       }
 
-      // Check kinetic debris impact on enemies!
       if (enemies && d.thrownByPlayer && d.vel.lengthSq() > 16) {
         for (const e of enemies.enemies) {
           if (e.dead) continue;
           const dist = Math.hypot(d.mesh.position.x - e.pos.x, d.mesh.position.z - e.pos.z);
           if (dist < e.radius + d.radius + 0.5 && d.mesh.position.y < (e.kind === 'behemoth' ? 7 : 3)) {
-            const killed = enemies.damageEnemy(e, e.kind === 'behemoth' ? 68 : 48, d.vel.clone().normalize(), 12);
+            const killed = enemies.damageEnemy(
+              e,
+              e.kind === 'behemoth' ? 72 : 52,
+              d.vel.clone().normalize(),
+              12
+            );
             d.vel.multiplyScalar(-0.35);
             d.thrownByPlayer = false;
             if (killed) onEnemyKilled(e.kind, e.pos);

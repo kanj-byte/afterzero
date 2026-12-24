@@ -1,4 +1,37 @@
-import type { AbilityConfig, EvolutionPath, SaveData, WorldMeta } from '../types.js';
+import type {
+  AbilityComboDef,
+  AbilityConfig,
+  EvolutionPath,
+  KeyBindings,
+  MultiplayerMode,
+  RealmZeroBlueprint,
+  SaveData,
+  SuitColorId,
+  WorldMeta,
+} from '../types.js';
+
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  sprint: 'ShiftLeft',
+  interact: 'KeyE',
+  purge: 'KeyC',
+  attack: 'KeyJ',
+};
+
+export const SUIT_COLORS: Record<
+  SuitColorId,
+  { name: string; primary: number; accent: string; emissive: number }
+> = {
+  vanguard_cyan: { name: 'Vanguard Cyan', primary: 0x20354a, accent: '#2de2ff', emissive: 0x2de2ff },
+  solar_amber: { name: 'Solar Vanguard', primary: 0x452b1a, accent: '#ff8a2b', emissive: 0xff8a2b },
+  crimson_apex: { name: 'Crimson Symbiote', primary: 0x3b1220, accent: '#ff2e5b', emissive: 0xff2e5b },
+  obsidian_gold: { name: 'Obsidian Sovereign', primary: 0x1b1e28, accent: '#ffd24c', emissive: 0xffc83b },
+  emerald_warden: { name: 'Bio-Warden', primary: 0x16382b, accent: '#32f59b', emissive: 0x32f59b },
+};
 
 export const WORLDS: WorldMeta[] = [
   {
@@ -8,9 +41,10 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Central Sanctuary Hub',
     catastrophe: 'Fracture Nexus',
     description:
-      'Humanity’s futuristic bastion built around the Central Fracture Spire. Speak with Commander Vance, test abilities, or step through the World Portal.',
+      'Humanity’s living bastion between all eight dimensions. Visit Commander Vance, Dr. Lyra’s Fracture Lab, Multiplayer Ops, Armory, or step into any Dimension Portal.',
     status: 'hub',
     accent: '#2de2ff',
+    chapterTitle: 'Sanctuary Between Realities',
   },
   {
     id: 'impact',
@@ -19,9 +53,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Meteor Apocalypse',
     catastrophe: 'Orbital Bombardment',
     description:
-      'A shattered futuristic megacity battered by orbital meteors and Symbiote incursions. Stabilize 3 Fracture Relays and defeat the Colossal Symbiote Behemoth.',
+      'A shattered megacity battered by orbital meteors, gravitational anomalies, and Symbiote incursions. Stabilize 3 Relays and defeat the Colossal Symbiote Behemoth.',
     status: 'playable',
     accent: '#ff8a2b',
+    bossName: 'COLOSSAL SYMBIOTE BEHEMOTH',
+    hazardLabel: 'ORBITAL METEORS',
+    chapterTitle: 'Chapter 1 — The Falling World',
   },
   {
     id: 'whiteout',
@@ -30,9 +67,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Ice Apocalypse',
     catastrophe: 'Cryo Collapse',
     description:
-      'Frozen megacities, shattering glacial seas, and lethal blizzards. Manage thermal cores and traverse unstable ice shelves.',
-    status: 'upcoming',
+      'Endless frozen megacities, shattering glaciers, and blinding blizzards. Stay near Thermal Cores to prevent hypothermia and defeat the Cryo-Leviathan Warden.',
+    status: 'playable',
     accent: '#7cd8ff',
+    bossName: 'CRYO-LEVIATHAN WARDEN',
+    hazardLabel: 'THERMAL CORE',
+    chapterTitle: 'Chapter 2 — The Frozen Silence',
   },
   {
     id: 'inferno',
@@ -41,9 +81,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Volcanic Apocalypse',
     catastrophe: 'Tectonic Eruption',
     description:
-      'Lava-choked industrial megastructures and ash-choked calderas. Navigate magma fissures and pyroclastic surges.',
-    status: 'upcoming',
+      'Obsidian calderas, flowing lava rivers, and erupting volcanic spires. Avoid magma vents, manage Heat Integrity, and bring down the Pyroclast Titan.',
+    status: 'playable',
     accent: '#ff4824',
+    bossName: 'PYROCLAST TITAN',
+    hazardLabel: 'SUIT COOLING',
+    chapterTitle: 'Chapter 3 — Into The Inferno',
   },
   {
     id: 'drowning',
@@ -52,9 +95,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Flood Apocalypse',
     catastrophe: 'Abyssal Deluge',
     description:
-      'Submerged skylines, floating survivor arks, and pressurized trench labs. Dive deep while managing oxygen and currents.',
-    status: 'upcoming',
+      'Submerged skyscrapers beneath an endless abyssal ocean. Use buoyant high-jump movement, replenish Oxygen at hydro-vents, and slay the Abyssal Trench Kraken.',
+    status: 'playable',
     accent: '#26a8ff',
+    bossName: 'ABYSSAL TRENCH KRAKEN',
+    hazardLabel: 'OXYGEN RESERVE',
+    chapterTitle: 'Chapter 4 — The Drowned Kingdom',
   },
   {
     id: 'voidfall',
@@ -63,9 +109,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Cosmic Apocalypse',
     catastrophe: 'Dimensional Tear',
     description:
-      'Fractured islands suspended in zero-gravity space with inverted architecture and cosmic rifts.',
-    status: 'upcoming',
+      'Floating fractured islands suspended in unstable zero-gravity space with inverted monoliths and rift jump pads. Confront the Null Architect Sovereign.',
+    status: 'playable',
     accent: '#b64cff',
+    bossName: 'NULL ARCHITECT SOVEREIGN',
+    hazardLabel: 'REALITY STABILITY',
+    chapterTitle: 'Chapter 5 — The Void',
   },
   {
     id: 'extinction',
@@ -74,9 +123,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Biological Apocalypse',
     catastrophe: 'Symbiote Bloom',
     description:
-      'Overgrown bioluminescent ruins and mutated apex ecosystems where the Symbiote hive spreads unchecked.',
-    status: 'upcoming',
+      'Overgrown bioluminescent jungle ruins and mutated apex ecosystems pulsing with live Symbiote spores. Purge infection and hunt the Hive Matriarch Apex.',
+    status: 'playable',
     accent: '#32f59b',
+    bossName: 'HIVE MATRIARCH APEX',
+    hazardLabel: 'SPORE DENSITY',
+    chapterTitle: 'Chapter 6 — The Infected',
   },
   {
     id: 'warfront',
@@ -85,9 +137,12 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'Political Apocalypse',
     catastrophe: 'Faction Collapse',
     description:
-      'Contested ruined capitals torn between rival survivor coalitions. Forge alliances and defend strongholds.',
-    status: 'upcoming',
+      'Contested military capitals torn between rival coalitions, automated defense turrets, and artillery fire. Break the blockade and destroy the Ironclad Siege Walker.',
+    status: 'playable',
     accent: '#e8c454',
+    bossName: 'IRONCLAD SIEGE WALKER',
+    hazardLabel: 'ARTILLERY RADAR',
+    chapterTitle: 'Chapter 7 — The Last War',
   },
   {
     id: 'singularity',
@@ -96,9 +151,26 @@ export const WORLDS: WorldMeta[] = [
     subtitle: 'AI & Tech Apocalypse',
     catastrophe: 'Machine Awakening',
     description:
-      'Autonomous mega-factories ruled by rogue synthetic intelligences. Hack relays and uncover the origin of the First Fracture.',
-    status: 'upcoming',
+      'Futuristic neon megacities controlled by a rogue superintelligence. Survive sweeping laser grids, hack the relays, and confront OMEGA-ZERO Core.',
+    status: 'playable',
     accent: '#ff3b7d',
+    bossName: 'OMEGA-ZERO CORE',
+    hazardLabel: 'FIREWALL SYNC',
+    chapterTitle: 'Chapter 8 — The Machine God',
+  },
+  {
+    id: 'realm_zero',
+    index: 9,
+    name: 'REALM ZERO',
+    subtitle: 'Creator Universe',
+    catastrophe: 'Player-Built Worlds',
+    description:
+      'Build, test, publish, and explore playable 3D fracture worlds with custom architecture, relays, jump pads, enemies, and physics — solo or with friends.',
+    status: 'creator',
+    accent: '#52f7ff',
+    bossName: 'CUSTOM ENCOUNTER',
+    hazardLabel: 'CREATOR MODE',
+    chapterTitle: 'Realm Zero — Infinite Worlds',
   },
 ];
 
@@ -114,7 +186,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 22,
     cooldown: 7,
     color: '#9b6bff',
-    description: 'Lifts nearby enemies and debris into zero-G, then slams them down.',
+    description: 'Reverses gravity to lift enemies & debris into zero-G, then slams them down.',
   },
   {
     id: 2,
@@ -126,7 +198,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 20,
     cooldown: 9,
     color: '#2de2ff',
-    description: 'Opens linked entry & exit dimensional portals for instant traversal.',
+    description: 'Opens linked entry & exit dimensional portals for traversal and Rift Barrage combos.',
   },
   {
     id: 3,
@@ -138,7 +210,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 18,
     cooldown: 5,
     color: '#3be8ff',
-    description: 'Radial Fracture shockwave that blasts enemies and launches debris.',
+    description: 'Radial Fracture shockwave. Combos with Gravity Shift (Singularity Shatter) & Rift Portal.',
   },
   {
     id: 4,
@@ -151,7 +223,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 26,
     cooldown: 11,
     color: '#ffd24c',
-    description: 'Slows nearby enemies & meteors while rewinding your position and health.',
+    description: 'Creates a slow-time dome, rewinds position & HP, and combos with Phase Dash.',
   },
   {
     id: 5,
@@ -164,7 +236,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 14,
     cooldown: 3.5,
     color: '#52f7ff',
-    description: 'Rapid dimensional blink forward with brief invulnerability.',
+    description: 'Intangible dimensional blink through obstacles with invulnerability and trail damage.',
   },
   {
     id: 6,
@@ -176,7 +248,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 24,
     cooldown: 12,
     color: '#32f59b',
-    description: 'Deploys a protective Fracture barrier that blocks damage and infection.',
+    description: 'Deploys a Fracture barrier absorbing damage & infection. Combos with Architect.',
   },
   {
     id: 7,
@@ -188,7 +260,7 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 16,
     cooldown: 6,
     color: '#63b8ff',
-    description: 'Materializes a solid hard-light platform ahead for elevation or cover.',
+    description: 'Constructs solid hard-light platforms/barriers for high ground and Aegis Fortress combos.',
   },
   {
     id: 8,
@@ -201,7 +273,107 @@ export const ABILITIES: AbilityConfig[] = [
     energyCost: 35,
     cooldown: 18,
     color: '#ff8a2b',
-    description: 'Overcharges speed, damage, and Fracture regeneration for 8 seconds.',
+    description: 'Overcharges speed, damage, cooldowns, and unlocks Apex Fracture when infected.',
+  },
+];
+
+export const ABILITY_COMBOS: AbilityComboDef[] = [
+  {
+    id: 'singularity_shatter',
+    name: 'SINGULARITY SHATTER',
+    triggerSlots: [1, 3],
+    bonusMultiplier: 2.2,
+    color: '#c48aff',
+    description: 'Gravity Shift + Energy Pulse detonates suspended targets for massive shockwave damage.',
+  },
+  {
+    id: 'rift_barrage',
+    name: 'RIFT BARRAGE',
+    triggerSlots: [2, 3],
+    bonusMultiplier: 1.75,
+    color: '#2de2ff',
+    description: 'Rift Portal + Energy Pulse fires a secondary Fracture detonation from the exit portal.',
+  },
+  {
+    id: 'chrono_blitz',
+    name: 'CHRONO BLITZ',
+    triggerSlots: [4, 5],
+    bonusMultiplier: 1.65,
+    color: '#ffd24c',
+    description: 'Time Echo + Phase Dash resets dash cooldown and unleashes a temporal afterimage blast.',
+  },
+  {
+    id: 'aegis_fortress',
+    name: 'AEGIS FORTRESS',
+    triggerSlots: [7, 6],
+    bonusMultiplier: 1.6,
+    color: '#32f59b',
+    description: 'Architect + Energy Shield reinforces your barrier to 160 HP and pulses healing resonance.',
+  },
+];
+
+export const MULTIPLAYER_MODES: Array<{
+  id: MultiplayerMode;
+  name: string;
+  tagline: string;
+  description: string;
+  accent: string;
+}> = [
+  {
+    id: 'story_coop',
+    name: 'STORY CO-OP',
+    tagline: 'Shared Campaign',
+    description: 'Play across all 8 apocalypses with friends, syncing relays, objectives, and boss battles.',
+    accent: '#2de2ff',
+  },
+  {
+    id: 'survival_coop',
+    name: 'SURVIVAL CO-OP',
+    tagline: 'Endless Escalation',
+    description: 'Survive escalating multi-archetype waves together and rack up squad score.',
+    accent: '#ff8a2b',
+  },
+  {
+    id: 'symbiote_infection',
+    name: 'SYMBIOTE INFECTION',
+    tagline: 'Contagion Hunt',
+    description: 'Patient Zero starts at Stage 4 Symbiote. Touch or strike friends to infect them or purge to survive!',
+    accent: '#ff2e5b',
+  },
+  {
+    id: 'fracture_arena',
+    name: 'FRACTURE ARENA',
+    tagline: 'Ability PvP',
+    description: 'Competitive ability-combo duels with live server-validated hits and kill tracking.',
+    accent: '#b64cff',
+  },
+  {
+    id: 'boss_hunts',
+    name: 'BOSS HUNTS',
+    tagline: 'Squad Raid',
+    description: 'Deploy straight into colossal boss encounters with shared boss HP synchronization.',
+    accent: '#ff4824',
+  },
+  {
+    id: 'faction_wars',
+    name: 'FACTION WARS',
+    tagline: 'Vanguard vs Syndicate',
+    description: 'Team-based combat splitting squads between Last Haven Vanguard and Fracture Syndicate.',
+    accent: '#e8c454',
+  },
+  {
+    id: 'expeditions',
+    name: 'EXPEDITIONS',
+    tagline: 'Dimension Delve',
+    description: 'Explore unstable dimensions together collecting Fracture Shards and rare artifacts.',
+    accent: '#32f59b',
+  },
+  {
+    id: 'creator_worlds',
+    name: 'CREATOR WORLDS',
+    tagline: 'Realm Zero Co-op',
+    description: 'Play and explore community-built Realm Zero worlds together in the same session.',
+    accent: '#52f7ff',
   },
 ];
 
@@ -224,39 +396,96 @@ export const EVOLUTION_PATHS: Record<
   symbiote: {
     name: 'SYMBIOTE HYBRID',
     title: 'Adaptive Bio-Mutation',
-    bonus: '+25% Melee Damage & Life-Steal on Corruption',
+    bonus: '+25% Melee Damage, Life-Steal & Enhanced Infection Skills',
     color: '#ff2e5b',
   },
 };
 
+export const ACHIEVEMENTS_CATALOG: Array<{ id: string; title: string; desc: string; shards: number }> = [
+  { id: 'first_relay', title: 'Fracture Stabilizer', desc: 'Stabilize your first Fracture Relay.', shards: 50 },
+  { id: 'first_combo', title: 'Reality Weaver', desc: 'Execute an Ability Combination.', shards: 75 },
+  { id: 'first_boss', title: 'Apocalypse Breaker', desc: 'Defeat any Dimension Boss.', shards: 150 },
+  { id: 'apex_symbiote', title: 'Apex Conversion', desc: 'Reach Symbiote Stage 4 and survive.', shards: 100 },
+  { id: 'world_hopper', title: 'Dimensional Nomad', desc: 'Stabilize 3 different Apocalypses.', shards: 250 },
+  { id: 'architect_zero', title: 'Realm Zero Creator', desc: 'Build and publish a custom Realm Zero world.', shards: 100 },
+  { id: 'squad_link', title: 'Quantum Link', desc: 'Join or host a live Multiplayer lobby.', shards: 100 },
+  { id: 'singularity_clear', title: 'AfterXero Ascendant', desc: 'Defeat OMEGA-ZERO in World 8: Singularity.', shards: 500 },
+];
+
 export const COMMANDER_DIALOGUE: string[] = [
-  'Vanguard, welcome to The Last Haven. Eight fractured realities are collapsing into our nexus—and World 1: IMPACT is tearing apart first.',
-  'Orbital meteors are levelling the megacity, and the Symbiote hive has surfaced beneath the central crater. If the three Fracture Relays fail, the rift will consume Haven.',
-  'Use your Fracture abilities creatively: lift debris with Gravity Shift [1/Q], blast it with Energy Pulse [3], or bend time with Time Echo [4/R]. If the Symbiote infects you, press [C] to purge with Fracture Energy.',
-  'Step through the amber IMPACT Portal behind the Spire whenever you are ready. Stabilize all 3 Relays and bring down the Colossal Symbiote Behemoth.',
+  'Vanguard Kael, welcome to The Last Haven. Eight fractured realities are collapsing into our nexus—every dimension is now accessible from our Portal Nexus Ring.',
+  'Dr. Lyra Chen has decoded the Fracture Resonance matrix: combine Gravity Shift [1/Q] with Energy Pulse [3] for Singularity Shatter, or Time Echo [4/R] with Phase Dash [5/F] for Chrono Blitz.',
+  'Watch out for the Symbiote—contact spreads across four stages, mutating your rig and even infecting squadmates in Multiplayer. Step onto a Bio-Purifier or press [C] to purge.',
+  'Choose your target dimension from the Portal Ring or Mission HQ, rally friends via the Multiplayer Ops terminal, or forge new realities inside Realm Zero.',
+];
+
+export const DR_LYRA_DIALOGUE: string[] = [
+  'Kael! My readings show the Fracture wasn’t an accident—an intelligence calling itself ZERO split Earth into eight divergent extinction timelines.',
+  'Each world’s Symbiote strain adapts to its apocalypse: cryoviral predators in Whiteout, pyroclasts in Inferno, abyssal horrors in Drowning, and rogue drones in Singularity.',
+  'Bring me Fracture Shards from stabilized relays and bosses. You can upgrade all 8 Fracture abilities in your Vanguard Progression terminal up to Mastery Rank 3.',
 ];
 
 export const STORY_CHAPTERS = [
-  { id: 'P', title: 'Prologue — The First Fracture', status: 'COMPLETED' },
-  { id: '1', title: 'Chapter 1 — The Falling World (IMPACT)', status: 'ACTIVE MISSION' },
-  { id: '2', title: 'Chapter 2 — The Frozen Silence (WHITEOUT)', status: 'UPCOMING' },
-  { id: '3', title: 'Chapter 3 — Into The Inferno (INFERNO)', status: 'UPCOMING' },
-  { id: '4', title: 'Chapter 4 — The Drowned Kingdom (DROWNING)', status: 'UPCOMING' },
-  { id: '5', title: 'Chapter 5 — The Void (VOIDFALL)', status: 'UPCOMING' },
-  { id: '6', title: 'Chapter 6 — The Infected (EXTINCTION)', status: 'UPCOMING' },
-  { id: '7', title: 'Chapter 7 — The Last War (WARFRONT)', status: 'UPCOMING' },
-  { id: '8', title: 'Chapter 8 — The Machine God (SINGULARITY)', status: 'UPCOMING' },
+  { id: 'P', worldId: 'haven' as const, title: 'Prologue — The First Fracture', status: 'COMPLETED' },
+  { id: '1', worldId: 'impact' as const, title: 'Chapter 1 — The Falling World (IMPACT)', status: 'PLAYABLE' },
+  { id: '2', worldId: 'whiteout' as const, title: 'Chapter 2 — The Frozen Silence (WHITEOUT)', status: 'PLAYABLE' },
+  { id: '3', worldId: 'inferno' as const, title: 'Chapter 3 — Into The Inferno (INFERNO)', status: 'PLAYABLE' },
+  { id: '4', worldId: 'drowning' as const, title: 'Chapter 4 — The Drowned Kingdom (DROWNING)', status: 'PLAYABLE' },
+  { id: '5', worldId: 'voidfall' as const, title: 'Chapter 5 — The Void (VOIDFALL)', status: 'PLAYABLE' },
+  { id: '6', worldId: 'extinction' as const, title: 'Chapter 6 — The Infected (EXTINCTION)', status: 'PLAYABLE' },
+  { id: '7', worldId: 'warfront' as const, title: 'Chapter 7 — The Last War (WARFRONT)', status: 'PLAYABLE' },
+  { id: '8', worldId: 'singularity' as const, title: 'Chapter 8 — The Machine God (SINGULARITY)', status: 'PLAYABLE' },
 ];
 
+export const DEFAULT_REALM_ZERO_BLUEPRINT: RealmZeroBlueprint = {
+  id: 'starter_citadel',
+  name: 'Fracture Citadel Sandbox',
+  author: 'Vanguard HQ',
+  biome: 'voidfall',
+  gravityScale: 0.78,
+  createdAt: 1735000000000,
+  pieces: [
+    { id: 'p1', kind: 'platform', x: 0, y: 2.2, z: -12, rotY: 0, scale: 1.4 },
+    { id: 'p2', kind: 'jumppad', x: 0, y: 0, z: -4, rotY: 0, scale: 1 },
+    { id: 'p3', kind: 'relay', x: 0, y: 2.5, z: -12, rotY: 0, scale: 1 },
+    { id: 'p4', kind: 'tower', x: -16, y: 0, z: -18, rotY: 0.4, scale: 1.2 },
+    { id: 'p5', kind: 'tower', x: 16, y: 0, z: -18, rotY: -0.4, scale: 1.2 },
+    { id: 'p6', kind: 'purifier', x: -10, y: 0, z: 8, rotY: 0, scale: 1 },
+    { id: 'p7', kind: 'spawner', x: 14, y: 0, z: -8, rotY: 0, scale: 1 },
+    { id: 'p8', kind: 'crystal', x: 0, y: 0, z: -26, rotY: 0, scale: 1.5 },
+  ],
+};
+
 export const DEFAULT_SAVE: SaveData = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   level: 1,
   xp: 0,
+  fractureShards: 120,
   highScore: 0,
   evolutionPath: 'fractured',
   relaysStabilizedTotal: 0,
   bossesDefeated: 0,
-  unlockedWorlds: ['haven', 'impact'],
+  completedWorlds: [],
+  unlockedWorlds: [
+    'haven',
+    'impact',
+    'whiteout',
+    'inferno',
+    'drowning',
+    'voidfall',
+    'extinction',
+    'warfront',
+    'singularity',
+    'realm_zero',
+  ],
+  abilityLevels: [1, 1, 1, 1, 1, 1, 1, 1],
+  achievements: [],
+  storyChoices: {},
+  customization: {
+    callsign: 'KAEL-01',
+    suitColor: 'vanguard_cyan',
+    visorGlow: '#2de2ff',
+  },
   settings: {
     muted: false,
     bgmVolume: 0.42,
@@ -264,5 +493,8 @@ export const DEFAULT_SAVE: SaveData = {
     mouseSensitivity: 1.0,
     fov: 62,
     bloomEnabled: true,
+    graphicsQuality: 'high',
+    voiceOverEnabled: false,
+    keyBindings: { ...DEFAULT_KEY_BINDINGS },
   },
 };
