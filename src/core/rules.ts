@@ -29,6 +29,14 @@ export const ALLOWED_PIECE_KINDS: ReadonlySet<RealmZeroPieceKind> = new Set([
   'spawner',
   'hazard',
   'crystal',
+  'shelter',
+  'wall',
+  'road',
+  'bridge',
+  'lamp',
+  'tree',
+  'story_npc',
+  'boss_core',
 ]);
 
 export function computeInfectionStage(infection: number): InfectionStage {
@@ -219,7 +227,43 @@ export function validateRealmZeroBlueprint(raw: unknown): RealmZeroBlueprint | n
       z,
       rotY,
       scale,
+      label: typeof p.label === 'string' ? sanitizeText(p.label, 32, '') : undefined,
     });
+  }
+
+  let story: RealmZeroBlueprint['story'] | undefined;
+  if (obj.story && typeof obj.story === 'object') {
+    const st = obj.story as Record<string, unknown>;
+    const terrainStyle =
+      st.terrainStyle === 'hills' || st.terrainStyle === 'canyon' || st.terrainStyle === 'archipelago'
+        ? st.terrainStyle
+        : 'flat';
+    const timeOfDay =
+      st.timeOfDay === 'dawn' || st.timeOfDay === 'day' || st.timeOfDay === 'dusk' || st.timeOfDay === 'night'
+        ? st.timeOfDay
+        : 'cycle';
+    const weather =
+      st.weather === 'overcast' || st.weather === 'storm' || st.weather === 'squall' ? st.weather : 'clear';
+    const objectiveKind =
+      st.objectiveKind === 'boss' || st.objectiveKind === 'survive_and_talk' ? st.objectiveKind : 'relays';
+    const privacy = st.privacy === 'friends' || st.privacy === 'private' ? st.privacy : 'public';
+    const npcDialogue = Array.isArray(st.npcDialogue)
+      ? st.npcDialogue
+          .filter((l): l is string => typeof l === 'string')
+          .slice(0, 6)
+          .map((l) => sanitizeText(l, 180, 'Welcome to my world.'))
+      : ['Welcome to my custom world!'];
+    story = {
+      title: sanitizeText(st.title, 48, name),
+      briefing: sanitizeText(st.briefing, 180, 'Explore this custom Fracture world.'),
+      npcName: sanitizeText(st.npcName, 28, 'GUIDE NPC'),
+      npcDialogue,
+      objectiveKind,
+      terrainStyle,
+      timeOfDay,
+      weather,
+      privacy,
+    };
   }
 
   return {
@@ -229,6 +273,7 @@ export function validateRealmZeroBlueprint(raw: unknown): RealmZeroBlueprint | n
     biome,
     gravityScale,
     pieces,
+    story,
     createdAt: typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt) ? obj.createdAt : Date.now(),
   };
 }

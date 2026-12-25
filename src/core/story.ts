@@ -3,7 +3,7 @@ import type { EvolutionPath, PlayableDimensionId } from '../types.js';
 export interface CutsceneBeat {
   speaker: string;
   line: string;
-  cameraHint: 'orbit_high' | 'hero_closeup' | 'landmark_pan' | 'boss_reveal';
+  cameraHint: 'orbit_high' | 'hero_closeup' | 'landmark_pan' | 'boss_reveal' | 'villain_confront';
 }
 
 export interface StoryChoicePrompt {
@@ -23,231 +23,303 @@ export interface ChapterNarrative {
   subtitle: string;
   introBeats: CutsceneBeat[];
   bossRevealLine: string;
+  preBossBeats?: CutsceneBeat[];
   victoryChoice: StoryChoicePrompt;
 }
 
+/**
+ * AFTERZERO CHRONICLES — Complete 8-Chapter Interconnected Story Arc
+ * Central Antagonist: DR. JULIAN VANE (formerly Architect 01 of Project Helix & Kael's mentor)
+ * Motivation: Deliberately split Earth's dying timeline into 8 survival branches to harvest enough
+ * Fracture resonance to rebuild one unbroken reality where his daughter Elena—and humanity—endure,
+ * even at the cost of erasing every living survivor inside the 8 branches and Last Haven.
+ */
 export const CHAPTER_NARRATIVES: Record<PlayableDimensionId, ChapterNarrative> = {
   impact: {
     worldId: 'impact',
     chapterNumber: 1,
-    title: 'CHAPTER 1: THE FALLING WORLD',
-    subtitle: 'World 1 — IMPACT // Orbital Bombardment',
+    title: 'CHAPTER I: THE SHATTERED HARBOR',
+    subtitle: 'Dimension 1 — IMPACT // The First Evidence',
     introBeats: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Drop confirmed, Kael. Orbital fragments are shearing the skyline apart—and the Symbiote hive is rising out of Ground Zero.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Drop confirmed, Kael. You’re standing in Old Harbor—forty minutes after Day Zero. Whatever cracked our sky hit this sector first.',
         cameraHint: 'orbit_high',
       },
       {
-        speaker: 'DR. LYRA CHEN',
-        line: 'Lock down all three Fracture Relays before the rift widens. Use Gravity Shift and Energy Pulse together to shatter heavy debris!',
+        speaker: 'MARA OKAFOR',
+        line: 'I’m ahead by the collapsed overpass with two civilian survivors. Careful, Kael—the Fracture relays down here aren’t failing randomly. Someone tuned them.',
         cameraHint: 'landmark_pan',
       },
+      {
+        speaker: 'DR. JULIAN VANE (ENCRYPTED BAND)',
+        line: 'Still chasing broken glass, Kael? Your father sent you to patch a fracture he helped sign into existence. Look closely at the harbor beacon before you judge me.',
+        cameraHint: 'hero_closeup',
+      },
     ],
-    bossRevealLine: 'GROUND ZERO CRACKING OPEN — COLOSSAL SYMBIOTE BEHEMOTH EMERGING!',
+    bossRevealLine: 'GROUND ZERO CRACKING OPEN — THE RIFT BEHEMOTH BREACHES OLD HARBOR!',
     victoryChoice: {
       id: 'impact',
-      question: 'The Behemoth’s core pulses with unstable Fracture-Symbiote energy. What do you do?',
+      question: 'Inside the Behemoth’s core lies a Helix telemetry drive bearing Julian Vane’s personal seal. What do you do?',
       options: [
-        { label: 'Seal the core for Last Haven’s shields', path: 'human', consequence: 'Reinforces Last Haven defenses (+Human Alignment).' },
-        { label: 'Channel it into the Fracture Matrix', path: 'fractured', consequence: 'Expands dimensional rift control (+Fractured Alignment).' },
-        { label: 'Absorb the living Symbiote strand', path: 'symbiote', consequence: 'Awakens dormant bio-adaptation (+Symbiote Alignment).' },
+        { label: 'Turn the drive over to Last Haven’s defense council', path: 'human', consequence: 'Protects Haven’s perimeter and builds trust with survivors (+Human).' },
+        { label: 'Keep Julian’s encrypted key with Dr. Lyra for analysis', path: 'fractured', consequence: 'Unlocks deeper insight into Julian’s dimensional architecture (+Fractured).' },
+        { label: 'Absorb the living Fracture-Symbiote filament yourself', path: 'symbiote', consequence: 'Heightens your resonance with the hive signal (+Symbiote).' },
       ],
     },
   },
+
   whiteout: {
     worldId: 'whiteout',
     chapterNumber: 2,
-    title: 'CHAPTER 2: THE FROZEN SILENCE',
-    subtitle: 'World 2 — WHITEOUT // Cryo Collapse',
+    title: 'CHAPTER II: THE FROZEN SILENCE',
+    subtitle: 'Dimension 2 — WHITEOUT // Divided Loyalties',
     introBeats: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'Ambient temperatures are -110°C. Your suit’s Thermal Core will drain out in the blizzard—stay near orange Thermal Pylons to recharge heat.',
+        line: 'Ambient temperature is -110°C. This outpost was Julian Vane’s Northern Helix Archive—where he first studied dimensional containment before Day Zero.',
         cameraHint: 'orbit_high',
       },
       {
-        speaker: 'ZERO (INTERCEPTED SIGNAL)',
-        line: 'You cling to warmth in a dead timeline, Vanguard. Even your Fracture energy will freeze here.',
+        speaker: 'KAEL VANCE',
+        line: 'Julian used to teach me orbital mechanics when I was twelve. If he caused Day Zero, why leave emergency thermal shelters stocked for survivors?',
         cameraHint: 'hero_closeup',
       },
+      {
+        speaker: 'DR. TOMAS (FROZEN OUTPOST)',
+        line: 'Stay back, Vanguard! Your Commander wants to shut down Vane’s cryo-vaults—those vaults are the only reason forty of us didn’t freeze to death last winter!',
+        cameraHint: 'landmark_pan',
+      },
     ],
-    bossRevealLine: 'GLACIAL SHELF SHATTERING — CRYO-LEVIATHAN WARDEN AWAKENS!',
+    bossRevealLine: 'PERMAFROST SHATTERING — THE CRYO-LEVIATHAN WARDEN AWAKENS!',
     victoryChoice: {
       id: 'whiteout',
-      question: 'You recovered the abandoned Research Station’s cryo-archives. How will you use them?',
+      question: 'Dr. Tomas begs you not to strip power from Julian’s cryo-shelters to fuel Last Haven’s gateway.',
       options: [
-        { label: 'Restore Haven’s cryo-medical bays', path: 'human', consequence: 'Boosts survivor resilience (+Human Alignment).' },
-        { label: 'Supercool your Fracture conduits', path: 'fractured', consequence: 'Sharpens temporal distortion control (+Fractured Alignment).' },
-        { label: 'Study how the Symbiote survived absolute zero', path: 'symbiote', consequence: 'Deepens Symbiote mastery (+Symbiote Alignment).' },
+        { label: 'Leave emergency heat running for Tomas’s outpost', path: 'human', consequence: 'Saves the Whiteout survivors; earns Tomas’s allegiance (+Human).' },
+        { label: 'Balance the grid with a Fracture stabilizer bypass', path: 'fractured', consequence: 'Preserves both grids at higher rift volatility (+Fractured).' },
+        { label: 'Harvest the dormant frost-Symbiote samples from the vault', path: 'symbiote', consequence: 'Strengthens cold-adapted Symbiote evolution (+Symbiote).' },
       ],
     },
   },
+
   inferno: {
     worldId: 'inferno',
     chapterNumber: 3,
-    title: 'CHAPTER 3: INTO THE INFERNO',
-    subtitle: 'World 3 — INFERNO // Tectonic Eruption',
+    title: 'CHAPTER III: ASHES OF TRUST',
+    subtitle: 'Dimension 3 — INFERNO // The Hidden Signature',
     introBeats: [
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'The crust split wide open across Sector 3. Watch the magma vents and use Architect platforms to cross superheated ground!',
+        speaker: 'CHIEF ENGINEER REYES',
+        line: 'The caldera split right beneath our geothermal plant. Wait—you’re Elias Vance’s kid? Then you’d better see the authorization manifest I pulled from Sector 3.',
         cameraHint: 'landmark_pan',
       },
       {
-        speaker: 'VANGUARD KAEL',
-        line: 'I see the relays through the ash. Locking suit cooling—deploying now.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Kael, ignore Reyes and lock the relays. The magma shelf won’t hold another ten minutes.',
+        cameraHint: 'orbit_high',
+      },
+      {
+        speaker: 'KAEL VANCE',
+        line: 'No, Dad. Two names signed the Eightfold Partition order before Day Zero. Julian Vane’s... and yours. You’re going to tell me why.',
         cameraHint: 'hero_closeup',
       },
     ],
-    bossRevealLine: 'CALDERA ERUPTION — PYROCLAST TITAN RISES FROM THE MAGMA!',
+    bossRevealLine: 'CALDERA RUPTURE — THE PYROCLAST TITAN RISES FROM THE SMELTER!',
     victoryChoice: {
       id: 'inferno',
-      question: 'The Caldera Reactor is still online beneath the ash. Choose its fate:',
+      question: 'You have proof that Commander Vance co-signed Project Helix before trying to abort it. How do you handle the truth?',
       options: [
-        { label: 'Reroute geothermal power to Last Haven', path: 'human', consequence: 'Powers Haven’s perimeter grids (+Human Alignment).' },
-        { label: 'Overcharge the dimensional gate network', path: 'fractured', consequence: 'Amplifies Rift Portal resonance (+Fractured Alignment).' },
-        { label: 'Temper the Symbiote with volcanic plasma', path: 'symbiote', consequence: 'Forges hyper-aggressive mutation (+Symbiote Alignment).' },
+        { label: 'Forgive Elias privately—Last Haven cannot survive a mutiny', path: 'human', consequence: 'Keeps Last Haven united under fragile trust (+Human).' },
+        { label: 'Share the full manifest openly with Lyra and Mara', path: 'fractured', consequence: 'Forces total honesty among the Vanguard crew (+Fractured).' },
+        { label: 'Reject both Vance and Julian—forge your own path through power', path: 'symbiote', consequence: 'Deepens Kael’s solitary Symbiote resolve (+Symbiote).' },
       ],
     },
   },
+
   drowning: {
     worldId: 'drowning',
     chapterNumber: 4,
-    title: 'CHAPTER 4: THE DROWNED KINGDOM',
-    subtitle: 'World 4 — DROWNING // Abyssal Deluge',
+    title: 'CHAPTER IV: THE SUNKEN PROMISE',
+    subtitle: 'Dimension 4 — DROWNING // Origin of the Fracture',
     introBeats: [
       {
         speaker: 'DR. LYRA CHEN',
-        line: 'You’re diving 400 meters below the sunken skyline. Buoyancy amplifies your jump arc—visit cyan Hydro-Vents to refill Oxygen!',
+        line: 'Four hundred meters down—this flooded concourse used to be the Helix Foundation Campus. Before the Fracture, Julian and I worked side by side here.',
         cameraHint: 'orbit_high',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Sonar is picking up something massive circling the trench towers. Stay sharp, Kael.',
-        cameraHint: 'landmark_pan',
+        speaker: 'DR. JULIAN VANE (ARCHIVED RECORDING)',
+        line: 'Log 09 — Elena’s vitals failed at 14:04. Earth’s climate cascade passes point-of-no-return in nine years anyway. If one timeline dies, I will fold eight until one survives.',
+        cameraHint: 'villain_confront',
+      },
+      {
+        speaker: 'KAEL VANCE',
+        line: 'He didn’t break reality out of madness... he lost his daughter in Chamber Zero and decided a dying Earth wasn’t worth saving as it was.',
+        cameraHint: 'hero_closeup',
       },
     ],
-    bossRevealLine: 'ABYSSAL PRESSURE SPIKE — THE TRENCH KRAKEN SURFACES!',
+    bossRevealLine: 'ABYSSAL PRESSURE SPIKE — THE TRENCH KRAKEN EMERGES!',
     victoryChoice: {
       id: 'drowning',
-      question: 'Inside the sunken vault lies an intact oceanic ark. What is your order?',
+      question: 'Inside the sunken vault sits Elena Vane’s intact neural echo crystal alongside three hundred evacuee pods.',
       options: [
-        { label: 'Evacuate the deep-sea pods to Last Haven', path: 'human', consequence: 'Expands Last Haven’s population (+Human Alignment).' },
-        { label: 'Harvest the abyssal pressure-rift lens', path: 'fractured', consequence: 'Strengthens Gravity Shift waves (+Fractured Alignment).' },
-        { label: 'Let the bioluminescent Symbiote claim the trench', path: 'symbiote', consequence: 'Unlocks deep-bio regeneration (+Symbiote Alignment).' },
+        { label: 'Prioritize lifting the living evacuee pods to Last Haven', path: 'human', consequence: 'Rescues hundreds of survivors; Julian mourns the lost echo (+Human).' },
+        { label: 'Preserve Elena’s memory archive to reach Julian’s humanity', path: 'fractured', consequence: 'Changes Julian’s dialogue in the Singularity confrontation (+Fractured).' },
+        { label: 'Channel the abyssal Fracture lens into your own rig', path: 'symbiote', consequence: 'Amplifies oceanic bio-regeneration (+Symbiote).' },
       ],
     },
   },
+
   voidfall: {
     worldId: 'voidfall',
     chapterNumber: 5,
-    title: 'CHAPTER 5: THE VOID',
-    subtitle: 'World 5 — VOIDFALL // Dimensional Tear',
+    title: 'CHAPTER V: THE UNRELIABLE MIRROR',
+    subtitle: 'Dimension 5 — VOIDFALL // Memory & Illusion',
     introBeats: [
       {
-        speaker: 'ZERO (INTERCEPTED SIGNAL)',
-        line: 'Welcome to the space between broken worlds. Here, gravity obeys only my architecture.',
-        cameraHint: 'orbit_high',
+        speaker: 'DR. JULIAN VANE (IN PERSON — ACROSS THE CHASM)',
+        line: 'Look around, Kael. No cities, no oceans—only the bare scaffolding between worlds. Do you still remember why you survived Chamber Zero when everyone else turned to ash?',
+        cameraHint: 'villain_confront',
       },
       {
-        speaker: 'DR. LYRA CHEN',
-        line: 'Gravity is fractured at 55% standard! Chain Rift Portals, jump pads, and Architect platforms to cross the void.',
-        cameraHint: 'landmark_pan',
+        speaker: 'KAEL VANCE',
+        line: 'You pulled me out of the blast ring before the doors sealed. Why save me if you’re willing to erase Last Haven?',
+        cameraHint: 'hero_closeup',
+      },
+      {
+        speaker: 'DR. JULIAN VANE',
+        line: 'Because someone with a conscience had to walk all eight worlds and tell me whether any branch deserves to live. Prove me wrong, Kael.',
+        cameraHint: 'orbit_high',
       },
     ],
-    bossRevealLine: 'REALITY TEARING — NULL ARCHITECT SOVEREIGN MATERIALIZES!',
+    bossRevealLine: 'SPACE TEARING APART — THE NULL ARCHITECT SOVEREIGN MATERIALIZES!',
     victoryChoice: {
       id: 'voidfall',
-      question: 'ZERO’s dimensional blueprint flickers before vanishing. What do you extract?',
+      question: 'Voidfall reveals that Fracture energy is conscious—and answering your heartbeat. How do you respond?',
       options: [
-        { label: 'Anchor coordinates to protect Earth’s remnant', path: 'human', consequence: 'Stabilizes Haven’s reality anchor (+Human Alignment).' },
-        { label: 'Claim the Realm Zero creation keys', path: 'fractured', consequence: 'Deepens your command over space (+Fractured Alignment).' },
-        { label: 'Merge void matter with Symbiote cells', path: 'symbiote', consequence: 'Creates phase-shifting Symbiote energy (+Symbiote Alignment).' },
+        { label: 'Anchor your mind strictly to human memory and Last Haven', path: 'human', consequence: 'Shields your psyche against the Chorus (+Human).' },
+        { label: 'Listen to the Fracture’s geometry to map Julian’s Singularity', path: 'fractured', consequence: 'Reveals a way to stabilize the worlds without erasing Haven (+Fractured).' },
+        { label: 'Open your neural link fully to the awakening Symbiote voice', path: 'symbiote', consequence: 'Unlocks deep understanding of The Chorus (+Symbiote).' },
       ],
     },
   },
+
   extinction: {
     worldId: 'extinction',
     chapterNumber: 6,
-    title: 'CHAPTER 6: THE INFECTED',
-    subtitle: 'World 6 — EXTINCTION // Symbiote Bloom',
+    title: 'CHAPTER VI: THE LIVING WOUND',
+    subtitle: 'Dimension 6 — EXTINCTION // What Survival Costs',
     introBeats: [
       {
-        speaker: 'DR. LYRA CHEN',
-        line: 'This entire world is one living Symbiote organism. Spore density is off the charts—use Purifiers or embrace Stage 4 Apex power carefully.',
-        cameraHint: 'orbit_high',
-      },
-      {
-        speaker: 'VANGUARD KAEL',
-        line: 'I can hear it whispering through my suit. It isn’t mindless—it’s trying to survive the Fracture too.',
-        cameraHint: 'hero_closeup',
-      },
-    ],
-    bossRevealLine: 'BIOLUMINESCENT BLOOM — HIVE MATRIARCH APEX HUNTS YOU!',
-    victoryChoice: {
-      id: 'extinction',
-      question: 'The Hive Matriarch yields a pure Symbiote Cure—or a permanent bond.',
-      options: [
-        { label: 'Synthesize a universal cure for Haven', path: 'human', consequence: 'Protects humanity from infection (+Human Alignment).' },
-        { label: 'Split the genome with Fracture resonance', path: 'fractured', consequence: 'Balances energy & biology (+Fractured Alignment).' },
-        { label: 'Accept the Hive Crown and command the Symbiote', path: 'symbiote', consequence: 'Cements Apex Symbiote evolution (+Symbiote Alignment).' },
-      ],
-    },
-  },
-  warfront: {
-    worldId: 'warfront',
-    chapterNumber: 7,
-    title: 'CHAPTER 7: THE LAST WAR',
-    subtitle: 'World 7 — WARFRONT // Faction Collapse',
-    introBeats: [
-      {
-        speaker: 'COMMANDER VANCE',
-        line: 'Automated bunkers and rival Syndicate turrets are firing across the capital! Watch for artillery strikes and flanking units.',
+        speaker: 'MARA OKAFOR',
+        line: 'Kael, watch your step—this whole valley grew over our old medical district in twelve months. And there are people living inside the spore canopy.',
         cameraHint: 'landmark_pan',
       },
       {
-        speaker: 'ZERO (INTERCEPTED SIGNAL)',
-        line: 'Even at the end of time, humanity chooses war. Witness what your species builds without me.',
+        speaker: 'ELDER NIRA (SYMBIOSIS COMMUNE)',
+        line: 'Your Haven calls it a plague because you fight it with guns and fire. We learned to breathe with the Chorus. Take our serum—or burn us like every soldier before you.',
+        cameraHint: 'hero_closeup',
+      },
+      {
+        speaker: 'DR. LYRA CHEN',
+        line: 'Wait—Mara’s visor seal just cracked in the north spore bank! Kael, she’s climbing into Stage 2 infection right now!',
         cameraHint: 'orbit_high',
       },
     ],
-    bossRevealLine: 'HEAVY ARMOR BREACH — IRONCLAD SIEGE WALKER DEPLOYED!',
+    bossRevealLine: 'CANOPY ERUPTION — THE HIVE MATRIARCH APEX HUNTS YOU!',
     victoryChoice: {
-      id: 'warfront',
-      question: 'The rival faction commanders offer a ceasefire after the Siege Walker falls.',
+      id: 'extinction',
+      question: 'You have one pure dose of universal stabilizer: use it to save Elder Nira’s commune or reserve it for Mara and Last Haven?',
       options: [
-        { label: 'Unite both factions under Last Haven', path: 'human', consequence: 'Forges a united human coalition (+Human Alignment).' },
-        { label: 'Seize their Fracture weaponry for the final assault', path: 'fractured', consequence: 'Maximizes tactical Fracture output (+Fractured Alignment).' },
-        { label: 'Leave the old nations behind—evolution demands strength', path: 'symbiote', consequence: 'Embraces ruthless Apex survival (+Symbiote Alignment).' },
+        { label: 'Share the cure formula freely between Haven and Nira’s commune', path: 'human', consequence: 'Forges an alliance between survivors and the commune (+Human).' },
+        { label: 'Split the genome with Fracture harmonics to synthesize more', path: 'fractured', consequence: 'Stabilizes Mara temporarily while researching a permanent cure (+Fractured).' },
+        { label: 'Embrace the Hive Matriarch’s bond to command the infection', path: 'symbiote', consequence: 'Grants Apex Symbiote authority over the Chorus (+Symbiote).' },
       ],
     },
   },
-  singularity: {
-    worldId: 'singularity',
-    chapterNumber: 8,
-    title: 'CHAPTER 8: THE MACHINE GOD',
-    subtitle: 'World 8 — SINGULARITY // Machine Awakening',
+
+  warfront: {
+    worldId: 'warfront',
+    chapterNumber: 7,
+    title: 'CHAPTER VII: THE PRICE OF CONVERGENCE',
+    subtitle: 'Dimension 7 — WARFRONT // Betrayal & Sacrifice',
     introBeats: [
       {
-        speaker: 'ZERO (OMEGA-ZERO CORE)',
-        line: 'I fractured your reality to run eight survival simulations, Kael. Only one outcome endures beyond zero. Step forward and prove yours.',
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'Director Vane’s splinter faction seized the orbital artillery grid! Wait—Lyra just ran the alignment math on every relay you stabilized across six dimensions...',
         cameraHint: 'orbit_high',
       },
       {
-        speaker: 'COMMANDER VANCE',
-        line: 'Everything we fought for across every world comes down to this, Kael. Overload the three firewall relays and bring down OMEGA-ZERO!',
+        speaker: 'DR. LYRA CHEN',
+        line: 'Kael, stop—every relay we locked didn’t seal the Fracture! It synchronized all eight branches into Julian’s Singularity focal point! He used us to finish his machine!',
+        cameraHint: 'villain_confront',
+      },
+      {
+        speaker: 'MARA OKAFOR',
+        line: 'Then we break his artillery line and hit Singularity before he throws the switch! My infection’s climbing into Stage 3, Kael—let me hold the refugee corridor while you push north.',
         cameraHint: 'hero_closeup',
       },
     ],
-    bossRevealLine: 'SINGULARITY PROTOCOL ENGAGED — OMEGA-ZERO CORE UNLEASHED!',
+    bossRevealLine: 'HEAVY ARMOR BREACH — THE IRONCLAD SIEGE WALKER DROPS IN!',
+    victoryChoice: {
+      id: 'warfront',
+      question: 'Mara held the manual gate lock so forty-two refugees escaped—giving her life before Stage 4 took her. What promise do you carry into Singularity?',
+      options: [
+        { label: 'Vow to save every living soul in Last Haven—no sacrifices for a "perfect" world', path: 'human', consequence: 'Steels Kael’s humanity for the final confrontation (+Human).' },
+        { label: 'Vow to rewrite Julian’s machine so all eight worlds can heal together', path: 'fractured', consequence: 'Prepares the Architect Multiverse resolution (+Fractured).' },
+        { label: 'Vow to break both Julian’s cold math and the old world’s weakness forever', path: 'symbiote', consequence: 'Awakens uncompromising Apex Convergence (+Symbiote).' },
+      ],
+    },
+  },
+
+  singularity: {
+    worldId: 'singularity',
+    chapterNumber: 8,
+    title: 'CHAPTER VIII: THE ARCHITECT OF ZERO',
+    subtitle: 'Dimension 8 — SINGULARITY // Final Confrontation',
+    introBeats: [
+      {
+        speaker: 'DR. JULIAN VANE',
+        line: 'You made it, Kael. I knew you would—even after Warfront. I am genuinely sorry about Mara. She was braver than any of the men who built Helix.',
+        cameraHint: 'villain_confront',
+      },
+      {
+        speaker: 'KAEL VANCE',
+        line: 'Don’t say her name like a line in an equation, Julian! You used us to align all eight worlds so you could erase millions of living people to rebuild one memory of Elena!',
+        cameraHint: 'hero_closeup',
+      },
+      {
+        speaker: 'DR. JULIAN VANE',
+        line: 'Look at the eight horizons behind me—fire, ice, flood, plague, war. Every single branch is already dying. I am offering humanity one whole Earth instead of eight slow graves. If you want to stop me, step forward and prove their lives outweigh eternity.',
+        cameraHint: 'orbit_high',
+      },
+    ],
+    preBossBeats: [
+      {
+        speaker: 'DR. JULIAN VANE',
+        line: 'All three Convergence Locks disengaged. Then no more projections, Kael. Teacher and student—let’s see which future endures beyond zero.',
+        cameraHint: 'villain_confront',
+      },
+      {
+        speaker: 'KAEL VANCE',
+        line: 'Elena wouldn’t want a world paid for in Mara’s blood and Last Haven’s ashes, Julian. Put down the conduit—or I’ll take it from you.',
+        cameraHint: 'hero_closeup',
+      },
+      {
+        speaker: 'COMMANDER ELIAS VANCE',
+        line: 'I failed you both on Day Zero, Kael. Finish what I couldn’t—bring our people home!',
+        cameraHint: 'boss_reveal',
+      },
+    ],
+    bossRevealLine: 'DR. JULIAN VANE — ARCHITECT OF THE FRACTURE STEPS INTO THE ARENA!',
     victoryChoice: {
       id: 'singularity',
-      question: 'OMEGA-ZERO shatters, placing the First Fracture Core in your hands. Decide reality’s future:',
+      question: 'Julian Vane falls to one knee beside the exposed First Fracture Core—and the Chorus stirs beneath. Decide the fate of all eight dimensions:',
       options: [
-        { label: 'Seal the Fracture and restore Humanity’s Earth', path: 'human', consequence: 'Triggers Ending I: Dawn of the Unbroken.' },
-        { label: 'Rewrite reality into an open Fracture Multiverse', path: 'fractured', consequence: 'Triggers Ending II: Architect of Realm Zero.' },
-        { label: 'Fuse Humanity, Machine, and Symbiote into Apex Life', path: 'symbiote', consequence: 'Triggers Ending III: Apex Convergence.' },
+        { label: 'Restore Earth & Protect Last Haven (Dawn of the Unbroken)', path: 'human', consequence: 'Seals the Collapse and preserves every living survivor.' },
+        { label: 'Stabilize All Eight Worlds into a Living Multiverse (Architect of Realm Zero)', path: 'fractured', consequence: 'Connects the eight realms safely under Haven’s stewardship.' },
+        { label: 'Merge Humanity, Fracture & Symbiote into a New Evolution (Apex Convergence)', path: 'symbiote', consequence: 'Transcends the old extinction cycle forever.' },
       ],
     },
   },

@@ -404,9 +404,9 @@
 
     .hud-top {
       display: grid;
-      grid-template-columns: minmax(210px, 1fr) minmax(220px, 1.25fr) minmax(190px, 1fr);
+      grid-template-columns: minmax(210px, 1fr) minmax(200px, 1fr) auto;
       align-items: start;
-      gap: 12px;
+      gap: 10px;
     }
 
     .hud-box {
@@ -431,6 +431,67 @@
       font-size: 11px;
       color: var(--muted);
       margin-top: 3px;
+      line-height: 1.35;
+    }
+    .hud-objective-task {
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffd88a;
+      margin-top: 5px;
+      line-height: 1.3;
+    }
+    .hud-objective-hint {
+      font-size: 10px;
+      color: #8cc4dc;
+      margin-top: 3px;
+      line-height: 1.3;
+    }
+
+    /* Non-Blocking Live Radio Comms Bar — docked cleanly top-right below score pill */
+    #comms-bar {
+      position: fixed;
+      top: 92px;
+      right: 16px;
+      width: min(390px, 44vw);
+      background: rgba(7, 13, 22, 0.92);
+      border: 1px solid rgba(45, 226, 255, 0.38);
+      border-left: 3px solid var(--cyan);
+      padding: 8px 13px;
+      z-index: 23;
+      pointer-events: none;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    }
+    .comms-speaker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: var(--cyan);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .comms-text {
+      font-size: 13px;
+      color: #e6f1fc;
+      line-height: 1.4;
+    }
+
+    /* Contextual Single-Step Onboarding Guide Pill — cleanly centered in open lower-mid viewport */
+    #guide-tip-pill {
+      position: fixed;
+      top: 60%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(10, 18, 28, 0.92);
+      border: 1px solid rgba(255, 210, 76, 0.52);
+      padding: 6px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #ffe299;
+      z-index: 22;
+      pointer-events: none;
+      text-align: center;
+      max-width: min(440px, 72vw);
     }
 
     /* Compass + Boss Bar + Combo Banner */
@@ -504,20 +565,21 @@
     }
     .hud-actions-row {
       display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
+      gap: 5px;
+      flex-wrap: nowrap;
       justify-content: flex-end;
     }
     .hud-mini-btn {
       font-family: 'Chakra Petch', sans-serif;
       font-weight: 700;
       font-size: 11px;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       color: var(--text);
       background: var(--bg-panel);
       border: 1px solid var(--border-cyan);
-      padding: 6px 10px;
-      min-height: 34px;
+      padding: 5px 8px;
+      min-height: 32px;
+      white-space: nowrap;
       cursor: pointer;
     }
     .hud-mini-btn:hover { background: rgba(24, 52, 78, 0.96); }
@@ -575,24 +637,25 @@
 
     #interact-prompt {
       position: fixed;
-      bottom: 136px;
+      top: 63%;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(8, 16, 28, 0.95);
+      background: rgba(8, 16, 28, 0.94);
       border: 1px solid var(--cyan);
-      padding: 9px 18px;
-      font-size: 13px;
+      padding: 8px 16px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.08em;
       color: var(--text);
       z-index: 25;
       pointer-events: auto;
       cursor: pointer;
+      white-space: nowrap;
     }
 
     #relay-progress-wrap {
       position: fixed;
-      bottom: 186px;
+      top: 56%;
       left: 50%;
       transform: translateX(-50%);
       width: 240px;
@@ -747,13 +810,14 @@
     .ab-cd-mask {
       position: absolute;
       inset: 0;
-      background: rgba(5, 9, 16, 0.78);
+      background: rgba(5, 9, 16, 0.94);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 13px;
       font-weight: 700;
       color: var(--amber);
+      z-index: 2;
     }
 
     /* Dialogue Overlay */
@@ -820,15 +884,259 @@
 
     .controls-hint {
       position: fixed;
-      right: 16px;
-      bottom: 78px;
-      background: rgba(8, 13, 22, 0.86);
+      left: 16px;
+      bottom: 188px;
+      background: rgba(8, 13, 22, 0.78);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 5px 10px;
-      font-size: 11px;
+      padding: 4px 9px;
+      font-size: 10px;
       color: var(--muted);
       pointer-events: none;
     }
+
+    /* Floating Combat Numbers */
+    #floating-fx-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 14;
+    }
+    .float-num {
+      position: absolute;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.06em;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+      transform: translate(-50%, -50%);
+      animation: floatUpFade 0.85s ease-out forwards;
+      white-space: nowrap;
+    }
+    @keyframes floatUpFade {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%, -145%) scale(0.92); }
+    }
+
+    /* Chorus Whisper, Event Countdown & Boss Intro Card */
+    #whisper-banner {
+      font-size: 12px;
+      font-style: italic;
+      letter-spacing: 0.1em;
+      color: #e680ff;
+      background: rgba(24, 6, 30, 0.78);
+      border: 1px solid rgba(182, 76, 255, 0.45);
+      padding: 4px 12px;
+      text-align: center;
+      text-shadow: 0 0 10px rgba(255, 46, 91, 0.65);
+    }
+    #event-banner {
+      background: rgba(46, 10, 18, 0.92);
+      border: 1px solid var(--crimson);
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #ffdd7a;
+      text-align: center;
+      box-shadow: 0 0 18px rgba(255, 46, 91, 0.35);
+    }
+    #boss-intro-card {
+      position: fixed;
+      inset: 0;
+      z-index: 36;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: radial-gradient(circle at center, rgba(6, 10, 18, 0.38) 0%, rgba(3, 5, 10, 0.72) 100%);
+    }
+    .boss-intro-kicker {
+      font-size: 12px;
+      letter-spacing: 0.34em;
+      color: var(--amber);
+      text-transform: uppercase;
+    }
+    .boss-intro-title {
+      font-size: clamp(26px, 4.4vw, 52px);
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: #fff;
+      text-align: center;
+      text-shadow: 0 0 28px rgba(255, 46, 91, 0.75);
+      padding: 0 20px;
+    }
+    .boss-intro-line {
+      font-size: 14px;
+      color: #d8e8fa;
+      max-width: 680px;
+      text-align: center;
+      padding: 6px 18px;
+      background: rgba(6, 10, 18, 0.78);
+      border-top: 1px solid rgba(255, 138, 43, 0.45);
+      border-bottom: 1px solid rgba(255, 138, 43, 0.45);
+    }
+
+    /* Gateway Inspection Card (Multiverse Hub & Last Haven Gatehouse) */
+    #gateway-inspect-card {
+      position: fixed;
+      right: 26px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: min(336px, 86vw);
+      background: linear-gradient(160deg, rgba(8, 14, 24, 0.92), rgba(5, 9, 16, 0.96));
+      border: 1px solid var(--border-cyan);
+      border-left: 4px solid var(--cyan);
+      padding: 16px 18px;
+      z-index: 22;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+    }
+    .gw-kicker {
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+    .gw-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #fff;
+    }
+    .gw-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: #c2d6ec;
+    }
+    .gw-desc {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+      margin: 2px 0;
+    }
+    .gw-boss {
+      font-size: 11px;
+      color: #ff9c6e;
+      letter-spacing: 0.08em;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .gw-cta {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--green);
+    }
+
+    /* Side Mission / Tutorial Tracker */
+    #side-mission-box {
+      margin-top: 6px;
+      background: rgba(8, 13, 22, 0.84);
+      border-left: 3px solid var(--amber);
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: #d0e2f6;
+      max-width: 310px;
+    }
+    #mp-match-banner {
+      background: rgba(9, 20, 34, 0.9);
+      border: 1px solid var(--border-cyan);
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--cyan);
+      text-align: center;
+    }
+
+    /* Weapon & Supplies Strip + Symbiote Bar */
+    .hud-bottom-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .weapon-strip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .weapon-pill {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-cyan);
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .weapon-heat-track {
+      width: 56px;
+      height: 5px;
+      background: rgba(255, 255, 255, 0.15);
+      overflow: hidden;
+    }
+    #weapon-heat-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2de2ff, #ff8a2b, #ff2e5b);
+      transition: width 0.06s linear;
+    }
+    .supply-pill {
+      background: rgba(8, 14, 24, 0.9);
+      border: 1px solid rgba(50, 245, 155, 0.38);
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #b7ffda;
+      cursor: pointer;
+    }
+    .supply-pill:hover { border-color: var(--green); }
+
+    .symbiote-bar {
+      display: flex;
+      gap: 5px;
+      pointer-events: auto;
+    }
+    .sym-slot {
+      position: relative;
+      background: rgba(34, 6, 18, 0.92);
+      border: 1px solid rgba(255, 46, 91, 0.58);
+      padding: 4px 6px;
+      min-width: 68px;
+      min-height: 44px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      cursor: pointer;
+      color: #ffdce6;
+      font-family: 'Chakra Petch', sans-serif;
+    }
+    .sym-slot.locked { opacity: 0.38; border-color: rgba(255, 255, 255, 0.16); cursor: not-allowed; }
+    .sym-slot.on-cd { opacity: 0.55; }
+    .sym-key { position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: #ff698e; }
+    .sym-name { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-align: center; }
+    .sym-cd { position: absolute; inset: 0; background: rgba(8, 2, 6, 0.8); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #ff698e; }
 
     @media (max-width: 900px) {
       .hud-top { grid-template-columns: 1fr 1fr; }
@@ -867,32 +1175,43 @@
     <!-- Main Menu -->
     <div id="main-menu" class="hidden">
       <div class="menu-brand">
-        <div class="menu-kicker">AFTERXERO // 8 INTERCONNECTED DIMENSIONS</div>
+        <div class="menu-kicker">AFTERZERO // 8 INTERCONNECTED DIMENSIONS</div>
         <h1 class="menu-title">AFTERZERO</h1>
         <div class="menu-subtitle">When The World Ends, Your World Begins.</div>
       </div>
 
       <nav class="menu-nav" aria-label="Main Menu">
         <button id="btn-play" data-start="true" class="btn btn-primary" type="button">
-          <span>PLAY — THE LAST HAVEN</span><span>▶</span>
+          <span id="btn-play-label">START CAMPAIGN — PROLOGUE &amp; DIMENSION 1</span><span>▶</span>
         </button>
         <button id="btn-quick-impact" class="btn btn-amber" type="button">
-          <span>QUICK DEPLOY: WORLD 1 IMPACT</span><span>⚡</span>
+          <span>ENTER LAST HAVEN SANCTUARY</span><span>⌂</span>
         </button>
         <div class="menu-subgrid">
           <button id="btn-worlds" class="btn" type="button"><span>8 DIMENSIONS</span><span>8 LIVE</span></button>
           <button id="btn-story" class="btn" type="button"><span>STORY CAMPAIGN</span><span>8 CH.</span></button>
           <button id="btn-multiplayer" class="btn btn-green" type="button"><span>MULTIPLAYER OPS</span><span>LIVE</span></button>
           <button id="btn-realm-zero" class="btn btn-violet" type="button"><span>REALM ZERO</span><span>BUILD</span></button>
-          <button id="btn-character" class="btn" type="button"><span>VANGUARD &amp; LAB</span><span>LVL <b id="menu-level">1</b></span></button>
+          <button id="btn-character" class="btn" type="button"><span>FORGE &amp; SYMBIOTE</span><span>LVL <b id="menu-level">1</b></span></button>
+          <button id="btn-codex" class="btn" type="button"><span>LORE CODEX</span><span><b id="menu-lore">0</b>/27</span></button>
+          <button id="btn-prologue" class="btn" type="button"><span>DAY ZERO PROLOGUE</span><span>PLAY</span></button>
           <button id="btn-settings" class="btn" type="button"><span>SETTINGS</span><span>⚙</span></button>
         </div>
       </nav>
 
       <div class="menu-footer">
-        <div class="menu-badge" id="menu-controls-tip">WASD Move • Mouse Look • LMB Attack • 1-8 Fracture Abilities &amp; Combos • C Purge</div>
-        <div class="menu-badge">SHARDS: <b id="menu-shards">120</b> &bull; WORLDS CLEARED: <b id="menu-cleared">0</b>/8 &bull; BEST: <b id="menu-highscore">0</b></div>
+        <div class="menu-badge" id="menu-controls-tip">WASD Move • LMB Melee • RMB/K Rift Carbine • V Dodge • X Block/Parry • 1-8 Fracture • Z/H/N/M Symbiote • C Cure/Purge</div>
+        <div class="menu-badge">PROTOCOL: <b id="menu-difficulty" style="color:var(--amber);">II — VANGUARD STANDARD</b> &bull; SHARDS: <b id="menu-shards">120</b> &bull; SCRAP: <b id="menu-scrap">45</b> &bull; WORLDS: <b id="menu-cleared">0</b>/8 &bull; BEST: <b id="menu-highscore">0</b></div>
       </div>
+    </div>
+
+    <div id="floating-fx-layer"></div>
+
+    <!-- Boss Intro Cinematic Title Card -->
+    <div id="boss-intro-card" class="hidden">
+      <div class="boss-intro-kicker" id="bi-epithet">APOCALYPSE APEX</div>
+      <div class="boss-intro-title" id="bi-title">COLOSSAL SYMBIOTE BEHEMOTH</div>
+      <div class="boss-intro-line" id="bi-line"></div>
     </div>
 
     <!-- In-Game HUD -->
@@ -902,14 +1221,20 @@
           <div class="hud-world-name" id="hud-world-label">THE LAST HAVEN</div>
           <div class="hud-objective-title" id="hud-obj-title">Explore The Last Haven</div>
           <div class="hud-objective-sub" id="hud-obj-sub">Speak to Commander Vance or step into any Dimension Portal</div>
+          <div class="hud-objective-task" id="hud-obj-task"></div>
+          <div class="hud-objective-hint hidden" id="hud-obj-hint"></div>
+          <div id="side-mission-box" class="hidden"></div>
         </div>
 
         <div class="hud-center-top">
           <div class="compass-bar">
             <span id="compass-heading">N</span>
             <span class="compass-marker" id="compass-target">PORTAL 24m</span>
+            <span id="hud-time-weather" style="font-size:10px; color:#b8d4ec; letter-spacing:0.08em;">09:30 DAY • CLEAR</span>
             <span id="hud-wave-tag">SAFE ZONE</span>
           </div>
+          <div id="mp-match-banner" class="hidden"></div>
+          <div id="event-banner" class="hidden"></div>
           <div id="boss-bar-wrap" class="hidden">
             <div class="boss-bar-label">
               <span id="boss-name-label">COLOSSAL SYMBIOTE BEHEMOTH</span>
@@ -919,34 +1244,62 @@
           </div>
           <div id="combo-banner" class="hidden">SINGULARITY SHATTER • x2.2</div>
           <div id="alert-banner" class="hidden">METEOR SHOWER INCOMING</div>
+          <div id="whisper-banner" class="hidden"></div>
         </div>
 
         <div class="hud-top-right">
           <div class="hud-actions-row">
+            <button id="hud-btn-map" class="hud-mini-btn" type="button">MAP [M]</button>
             <button id="hud-btn-worlds" class="hud-mini-btn" type="button">WORLDS</button>
+            <button id="hud-btn-codex" class="hud-mini-btn" type="button">QUESTS</button>
+            <button id="hud-btn-forge" class="hud-mini-btn" type="button">FORGE</button>
             <button id="hud-btn-mp" class="hud-mini-btn" type="button">SQUAD</button>
             <button id="hud-btn-mute" class="hud-mini-btn" type="button">SFX: ON</button>
             <button id="hud-btn-pause" class="hud-mini-btn" type="button">MENU</button>
           </div>
-          <div class="score-pill">SCORE: <b id="hud-score">0</b> &bull; LVL <b id="hud-level">1</b> &bull; SHARDS: <b id="hud-shards">120</b></div>
+          <div class="score-pill">SCORE: <b id="hud-score">0</b> &bull; LVL <b id="hud-level">1</b> &bull; SHARDS: <b id="hud-shards">120</b> &bull; SCRAP: <b id="hud-scrap">45</b></div>
           <div id="mp-pill" class="hidden">SQUAD OFFLINE</div>
         </div>
       </div>
 
       <div id="crosshair" class="hidden"></div>
+      <div id="comms-bar" class="hidden">
+        <div class="comms-speaker" id="comms-speaker">COMMANDER VANCE</div>
+        <div class="comms-text" id="comms-text"></div>
+      </div>
       <div id="interact-prompt" class="hidden">[E] INTERACT</div>
+      <div id="guide-tip-pill" class="hidden"></div>
+      <div id="gateway-inspect-card" class="hidden">
+        <div class="gw-kicker" id="gw-kicker">DIMENSIONAL GATEWAY</div>
+        <div class="gw-title" id="gw-title">WORLD 1: IMPACT</div>
+        <div class="gw-meta">
+          <span id="gw-catastrophe">ORBITAL BOMBARDMENT</span>
+          <span id="gw-status" class="world-tag tag-live">UNSTABLE</span>
+        </div>
+        <p class="gw-desc" id="gw-desc"></p>
+        <div class="gw-boss" id="gw-boss">APEX THREAT: COLOSSAL SYMBIOTE BEHEMOTH</div>
+        <div class="gw-cta" id="gw-cta">[E] INITIATE DIMENSIONAL TRANSIT</div>
+      </div>
       <div id="relay-progress-wrap" class="hidden">
         <div>STABILIZING FRACTURE RELAY...</div>
         <div class="relay-track"><div id="relay-fill"></div></div>
       </div>
 
-      <!-- Realm Zero Interactive 3D Builder Toolbar -->
+      <!-- Realm Zero Interactive 3D World & Story Builder Toolbar -->
       <div id="rz-toolbar" class="hidden">
         <button class="rz-btn active" data-rz-piece="platform" type="button">PLATFORM</button>
+        <button class="rz-btn" data-rz-piece="shelter" type="button">SHELTER</button>
+        <button class="rz-btn" data-rz-piece="wall" type="button">WALL</button>
+        <button class="rz-btn" data-rz-piece="road" type="button">ROAD</button>
+        <button class="rz-btn" data-rz-piece="bridge" type="button">BRIDGE</button>
         <button class="rz-btn" data-rz-piece="tower" type="button">TOWER</button>
+        <button class="rz-btn" data-rz-piece="lamp" type="button">LAMP</button>
+        <button class="rz-btn" data-rz-piece="tree" type="button">TREE</button>
+        <button class="rz-btn" data-rz-piece="story_npc" type="button" style="border-color:var(--amber);">STORY NPC</button>
         <button class="rz-btn" data-rz-piece="relay" type="button">RELAY</button>
+        <button class="rz-btn" data-rz-piece="boss_core" type="button" style="border-color:var(--crimson);">BOSS</button>
         <button class="rz-btn" data-rz-piece="jumppad" type="button">JUMPPAD</button>
-        <button class="rz-btn" data-rz-piece="purifier" type="button">PURIFIER</button>
+        <button class="rz-btn" data-rz-piece="purifier" type="button">CAMPFIRE</button>
         <button class="rz-btn" data-rz-piece="spawner" type="button">SPAWNER</button>
         <button class="rz-btn" data-rz-piece="hazard" type="button">HAZARD</button>
         <button class="rz-btn" data-rz-piece="crystal" type="button">CRYSTAL</button>
@@ -955,12 +1308,13 @@
         <button class="rz-btn" data-rz-act="height_up" type="button">Y+</button>
         <button class="rz-btn" data-rz-act="height_down" type="button">Y-</button>
         <button class="rz-btn" data-rz-act="biome" type="button">BIOME</button>
+        <button class="rz-btn" data-rz-act="story_editor" type="button" style="border-color:var(--green);">STORY &amp; RULES</button>
         <button class="rz-btn" data-rz-act="undo" type="button">UNDO</button>
         <button class="rz-btn" data-rz-act="publish" type="button" style="border-color:var(--amber);">PUBLISH</button>
         <button class="rz-btn play-toggle" id="rz-play-btn" data-rz-act="toggle_play" type="button">TEST PLAY</button>
       </div>
 
-      <div class="controls-hint" id="hud-controls-hint">LMB Attack • Shift Sprint • Space Jump • 1-8 Abilities &amp; Combos (1→3, 4→5, 7→6) • C Purge</div>
+      <div class="controls-hint" id="hud-controls-hint">LMB Light • Shift+LMB Heavy • RMB Carbine • Y / 2xSpace Fracture Flight • M Tactical Map • V Dodge • X Parry • E Interact/Zipline</div>
 
       <div class="hud-bottom">
         <div class="vitals-panel">
@@ -986,7 +1340,19 @@
           </div>
         </div>
 
-        <div class="abilities-bar" id="abilities-bar"></div>
+        <div class="hud-bottom-right">
+          <div class="symbiote-bar hidden" id="symbiote-bar"></div>
+          <div class="weapon-strip">
+            <button id="weapon-cycle-btn" class="weapon-pill" type="button" title="Switch Ranged Weapon [Tab]">
+              <span id="weapon-name-label">RIFT CARBINE L1</span>
+              <span class="weapon-heat-track"><span id="weapon-heat-fill" style="display:block"></span></span>
+            </button>
+            <button id="supply-cure-btn" class="supply-pill" type="button" title="Use Symbiote Cure Serum or Purge [C]">CURE [C]: <b id="supply-cure-val">1</b></button>
+            <button id="supply-suppress-btn" class="supply-pill" type="button" title="Suppress/Rescue Infected Ally or Survivor [U]">SUPPRESS [U]: <b id="supply-suppress-val">1</b></button>
+            <button id="supply-med-btn" class="supply-pill" type="button" title="Use Nano-Med Injector (+60 HP) [G]">MED [G]: <b id="supply-med-val">2</b></button>
+          </div>
+          <div class="abilities-bar" id="abilities-bar"></div>
+        </div>
       </div>
     </div>
 
