@@ -688,9 +688,16 @@ export class PlayerController {
     if (this.blocking && this.stamina >= 6) {
       const reduced = amount * 0.22;
       this.stamina = Math.max(0, this.stamina - Math.max(10, amount * 0.65));
-      this.hp = Math.max(1, this.hp - reduced);
+      // A raised guard is not immortality: enough blocked damage still kills.
+      this.hp = Math.max(0, this.hp - reduced);
       this.invulnTimer = 0.22;
       if (this.stamina <= 2) this.blocking = false;
+      if (this.hp <= 0) {
+        this.blocking = false;
+        this.combatStanceTimer = 5.0;
+        this.deathAnimTimer = 0.85;
+        return 'hit';
+      }
       return 'blocked';
     }
 
@@ -962,10 +969,14 @@ export class PlayerController {
     }
 
     const anchorMult = this.activeMutations.has('mental_anchor') ? 0.35 : 1.0;
+    // Late-stage Symbiote corruption is lethal: HP may reach zero and kill the host.
     if (stage === 3) {
-      this.hp = Math.max(1, this.hp - (path === 'symbiote' ? 0.45 : 1.15) * anchorMult * dt);
+      this.hp = Math.max(0, this.hp - (path === 'symbiote' ? 0.45 : 1.15) * anchorMult * dt);
     } else if (stage === 4) {
-      this.hp = Math.max(1, this.hp - (path === 'symbiote' ? 0.95 : 2.2) * anchorMult * dt);
+      this.hp = Math.max(0, this.hp - (path === 'symbiote' ? 0.95 : 2.2) * anchorMult * dt);
+    }
+    if (this.hp <= 0 && this.deathAnimTimer <= 0) {
+      this.deathAnimTimer = 0.85;
     }
 
     if (this.downed) {

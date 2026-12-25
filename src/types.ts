@@ -31,7 +31,7 @@ export type MissionPhase =
   | 'prologue_evidence'
   | 'haven_explore'
   | 'chapter_arrival'
-  | 'impact_relays'
+  | 'chapter_explore'
   | 'impact_boss'
   | 'chorus_boss'
   | 'chapter_gateway'
@@ -46,6 +46,10 @@ export type SubtitleSize = 'small' | 'medium' | 'large';
 export interface DifficultyModifiers {
   id: DifficultyLevel;
   label: string;
+  /** Diegetic Vanguard designation shown instead of an abstract "easy/hard" label. */
+  protocolCode: string;
+  protocolName: string;
+  threatLabel: string;
   summary: string;
   enemyHpMult: number;
   enemyDamageMult: number;
@@ -54,6 +58,8 @@ export interface DifficultyModifiers {
   recoveryMult: number;
   envDrainMult: number;
   infectionRateMult: number;
+  /** Multiplier on enemy/boss attack wind-up = the visible telegraph window before a hit lands. */
+  telegraphMult: number;
 }
 
 export type CampaignStep = 'arrival' | 'relays' | 'boss' | 'gateway' | 'complete';
@@ -432,7 +438,7 @@ export interface GameHandle {
     multiplayerRoom: string | null;
     remotePlayersCount: number;
     lastCombo: string | null;
-    player: { x: number; y: number; z: number; yaw: number };
+    player: { x: number; y: number; z: number; yaw: number; camYaw: number };
     [key: string]: unknown;
   };
   sim(seconds: number): void;

@@ -242,6 +242,12 @@ test('Four difficulty tiers scale combat, survival, and recovery monotonically',
   assert.ok(story.enemyAggression < normal.enemyAggression && normal.enemyAggression < hard.enemyAggression && hard.enemyAggression < nightmare.enemyAggression);
   assert.ok(story.recoveryMult > normal.recoveryMult && normal.recoveryMult > hard.recoveryMult && hard.recoveryMult > nightmare.recoveryMult);
   assert.ok(story.maxSimultaneousAttackers <= normal.maxSimultaneousAttackers && hard.maxSimultaneousAttackers <= nightmare.maxSimultaneousAttackers);
+  // Diegetic Vanguard protocol metadata + telegraph window scaling (longer warning on easier tiers).
+  for (const p of [story, normal, hard, nightmare]) {
+    assert.ok(p.protocolCode.length > 0 && p.protocolName.length > 0 && p.threatLabel.length > 0);
+    assert.ok(p.telegraphMult > 0);
+  }
+  assert.ok(story.telegraphMult > normal.telegraphMult && normal.telegraphMult > hard.telegraphMult && hard.telegraphMult > nightmare.telegraphMult);
 });
 
 test('Dr. Julian Vane villain arc and playable Prologue briefings are wired across campaign', () => {
@@ -258,12 +264,12 @@ test('Dr. Julian Vane villain arc and playable Prologue briefings are wired acro
   assert.match(p3.activeTask, /Impact/i);
 });
 
-test('Open-world expansion provides 40 regions, 16 factions, 16 ziplines, 24 unique questlines, and progression gear', () => {
+test('Open-world expansion provides 48 regions, 16 factions, 16 ziplines, 32 unique questlines, and progression gear', () => {
   let totalRegions = 0;
   let totalZiplines = 0;
   for (const dim of CAMPAIGN_SEQUENCE) {
     const regs = OPEN_WORLD_REGIONS[dim];
-    assert.equal(regs.length, 5, `${dim} must have 5 open-world regions`);
+    assert.equal(regs.length, 6, `${dim} must have 6 open-world regions`);
     assert.ok(regs.some((r) => r.category === 'settlement'));
     assert.ok(regs.some((r) => r.category === 'underground'));
     totalRegions += regs.length;
@@ -273,11 +279,27 @@ test('Open-world expansion provides 40 regions, 16 factions, 16 ziplines, 24 uni
     assert.equal(facs[0].rivalId, facs[1].id);
 
     totalZiplines += WORLD_ZIPLINES[dim].length;
-    assert.equal(getQuestsForWorld(dim).length, 3);
+    const dimQuests = getQuestsForWorld(dim);
+    assert.equal(dimQuests.length, 4);
+    // Two-act main storyline (Act I + Act II) plus one faction and one exploration quest.
+    assert.equal(dimQuests.filter((q) => q.category === 'main_arc').length, 2);
+    // Every quest step must point at a real interactable region in the same dimension.
+    const regIds = new Set(regs.map((r) => r.id));
+    for (const q of dimQuests) {
+      assert.equal(q.worldId, dim);
+      for (const s of q.steps) {
+        assert.ok(regIds.has(s.regionId), `${q.id}/${s.id} references unknown region ${s.regionId}`);
+      }
+    }
+    // Act II regions must carry a named NPC and an interactive site to drive their two-step arc.
+    const act2 = regs.find((r) => r.id.includes('signal_yard') || r.id.includes('whiteglass') || r.id.includes('emberfall') || r.id.includes('saltglass') || r.id.includes('halfway') || r.id.includes('rotbloom') || r.id.includes('cinder_bridge') || r.id.includes('unbroken'));
+    assert.ok(act2, `${dim} must have an Act II story region`);
+    assert.ok(act2.npcName && act2.npcDialogue && act2.npcDialogue.length >= 2, `${act2.id} needs an NPC with dialogue`);
+    assert.ok(act2.siteTitle && act2.siteActionLabel, `${act2.id} needs an interactive story site`);
   }
-  assert.equal(totalRegions, 40);
+  assert.equal(totalRegions, 48);
   assert.equal(totalZiplines, 16);
-  assert.equal(OPEN_WORLD_QUESTS.length, 24);
+  assert.equal(OPEN_WORLD_QUESTS.length, 32);
   assert.equal(ARMOR_TIERS.length, 3);
   assert.equal(FIGHTING_STYLES.length, 3);
   assert.equal(HOME_TROPHIES.length, 8);
@@ -357,8 +379,8 @@ test('RPG Skill Tree, 8 Optional World Bosses, story-gated unlocks, and non-rela
   assert.ok(bonuses.flightSpeedMult > 1.15);
 
   // Dimension-unique mission briefing replaces 3-relay copy!
-  const impBrief = getMissionBriefing('impact', 'impact_relays', 0, 3, 1, 'Old Harbor', [], {});
+  const impBrief = getMissionBriefing('impact', 'chapter_explore', 0, 3, 1, 'Old Harbor', [], {});
   assert.match(impBrief.missionTitle, /Did the City Break the Sky/i);
-  const drwBrief = getMissionBriefing('drowning', 'impact_relays', 0, 3, 4, 'Hydro-Dome', [], {});
+  const drwBrief = getMissionBriefing('drowning', 'chapter_explore', 0, 3, 4, 'Hydro-Dome', [], {});
   assert.match(drwBrief.missionTitle, /Song Beneath Four Hundred Meters/i);
 });

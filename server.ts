@@ -23,6 +23,17 @@ import type {
 } from './src/types.js';
 
 const PORT = Number(process.env.PORT) || 3000;
+// Desktop packaging (Electron) sets AFTERZERO_HOST=127.0.0.1 so the embedded server is not
+// exposed on the LAN; plain web deployments keep the original 0.0.0.0 behaviour.
+// '::' listens dual-stack (IPv6 + IPv4), so browsers that resolve `localhost` to ::1 connect
+// just like those using 127.0.0.1. Desktop packaging sets AFTERZERO_HOST=127.0.0.1 (loopback only).
+const HOST = process.env.AFTERZERO_HOST || '::';
+// Writable directory for persisted creator worlds. Packaged desktop builds point this at the
+// OS user-data folder because the app bundle itself is read-only.
+// Root directory containing dist/ and assets/. Packaged Electron builds pass the app.asar path
+// here (process.chdir into an asar archive is not possible), web deployments use cwd.
+const APP_ROOT = process.env.AFTERZERO_APP_ROOT ? path.resolve(process.env.AFTERZERO_APP_ROOT) : process.cwd();
+const DATA_DIR = process.env.AFTERZERO_DATA_DIR || path.resolve(APP_ROOT, 'data');
 const IS_PROD = process.env.NODE_ENV === 'production';
 const REJOIN_TTL_MS = 45_000;
 const ROUND_RESTART_DELAY_MS = 6_000;
@@ -146,7 +157,7 @@ const creatorWorlds: RealmZeroBlueprint[] = [
   },
 ];
 
-const CREATOR_WORLDS_FILE = path.resolve(process.cwd(), 'data', 'creator_worlds.json');
+const CREATOR_WORLDS_FILE = path.resolve(DATA_DIR, 'creator_worlds.json');
 
 function loadPersistedCreatorWorlds(): void {
   try {
@@ -555,7 +566,7 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '128kb' }));
 
   // Serve game assets directly in both dev & production
-  const assetsDir = path.resolve(process.cwd(), 'assets');
+  const assetsDir = path.resolve(APP_ROOT, 'assets');
   if (fs.existsSync(assetsDir)) {
     app.use('/assets', express.static(assetsDir, { maxAge: IS_PROD ? '1d' : 0 }));
   }
@@ -620,7 +631,7 @@ async function startServer(): Promise<void> {
 
   // Frontend middleware / static serving
   if (IS_PROD) {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distDir = path.resolve(APP_ROOT, 'dist');
     app.use(express.static(distDir));
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/ws')) {
@@ -1378,8 +1389,8 @@ async function startServer(): Promise<void> {
     });
   });
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[AFTERZERO] Server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'prod' : 'dev'})`);
+  server.listen(PORT, HOST, () => {
+    console.log(`[AFTERZERO] Server listening on http://${HOST}:${PORT} (${IS_PROD ? 'prod' : 'dev'})`);
   });
 }
 

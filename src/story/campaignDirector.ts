@@ -846,23 +846,25 @@ export function getMissionBriefing(
     };
   }
 
-  if (phase === 'impact_relays') {
-    // Dimension-unique multi-stage regional campaign (replaces repetitive 3-relay formula!)
+  if (phase === 'chapter_explore') {
+    // Story-driven chapter (relay loop removed): advance the dimension's main-arc questline(s),
+    // complete at least one faction/exploration quest, then confront the Chapter Apex at Ground Zero.
     const dimId = world as PlayableDimensionId;
     const worldQuests = getQuestsForWorld(dimId);
-    const mainQuest = worldQuests.find((q) => q.category === 'main_arc') ?? worldQuests[0];
+    const mainQuests = worldQuests.filter((q) => q.category === 'main_arc');
+    const activeMain = mainQuests.find((q) => !completedQuests.includes(q.id)) ?? null;
     const sideQuests = worldQuests.filter((q) => q.category !== 'main_arc');
-    const mainDone = mainQuest ? completedQuests.includes(mainQuest.id) : false;
     const sideDoneCount = sideQuests.filter((q) => completedQuests.includes(q.id)).length;
+    const mainsDone = mainQuests.length - mainQuests.filter((q) => !completedQuests.includes(q.id)).length;
 
-    if (mainQuest && !mainDone) {
-      const stepIdx = questStepProgress[mainQuest.id] ?? 0;
-      const step = getActiveStepForQuest(mainQuest, completedQuests, questStepProgress);
+    if (activeMain) {
+      const stepIdx = questStepProgress[activeMain.id] ?? 0;
+      const step = getActiveStepForQuest(activeMain, completedQuests, questStepProgress);
       return {
         chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
-        missionTitle: `${mainQuest.title} (Act ${stepIdx + 1}/${mainQuest.steps.length})`,
-        storyContext: mainQuest.summary,
-        activeTask: `▸ ${step?.title ?? mainQuest.summary}`,
+        missionTitle: `${activeMain.title} (Act ${stepIdx + 1}/${activeMain.steps.length})`,
+        storyContext: activeMain.summary,
+        activeTask: `▸ ${step?.title ?? activeMain.summary}`,
         hint: `${step?.hint ?? 'Press [M] for Tactical Map & Fast Travel, or [F/Double-Space] for Fracture Flight!'}`,
       };
     }
@@ -873,7 +875,7 @@ export function getMissionBriefing(
       return {
         chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
         missionTitle: `Regional Conflict: ${nextSide.title}`,
-        storyContext: 'Complete at least 1 Faction Storyline or Exploration Mystery in this dimension to trigger the climax!',
+        storyContext: `Main storyline complete (${mainsDone}/${mainQuests.length}). Complete at least 1 Faction Storyline or Exploration Mystery in this dimension to trigger the climax!`,
         activeTask: `▸ ${step?.title ?? nextSide.summary}`,
         hint: `${step?.hint ?? 'Open Map [M] to inspect local settlements & underground vaults.'}`,
       };
@@ -882,8 +884,8 @@ export function getMissionBriefing(
     return {
       chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
       missionTitle: plan.missionTitle,
-      storyContext: 'Regional objectives achieved — convergence signature rising at the central basin!',
-      activeTask: `▸ Approach Ground Zero to confront the Chapter Apex (Optional Relays: ${relaysStabilized}/${relaysTotal})`,
+      storyContext: 'Story objectives complete — the convergence signature is rising at the central basin!',
+      activeTask: '▸ Approach Ground Zero to confront the Chapter Apex',
       hint: 'Press [Y] or double-tap [Space] for powered Fracture Thruster Flight!',
     };
   }

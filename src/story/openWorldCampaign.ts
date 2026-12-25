@@ -26,9 +26,11 @@ export interface OpenWorldQuestDef {
 }
 
 /**
- * 24 Unique Open-World Questlines across all 8 Dimensions (3 per dimension:
- * 1 Main Regional Storyline + 1 Faction Conflict Storyline + 1 Underground Mystery).
+ * 32 Unique Open-World Questlines across all 8 Dimensions (4 per dimension:
+ * 2 Main Regional Storyline acts + 1 Faction Conflict Storyline + 1 Underground Mystery).
  * Every dimension has its own distinct objectives, politics, and mysteries — never copy-pasted relays!
+ * Act II of each dimension continues the story after the Act I investigation and is required,
+ * together with one faction/exploration quest, to unlock the chapter climax at Ground Zero.
  */
 export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
   // ===================== WORLD 1: IMPACT =====================
@@ -82,6 +84,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     ],
   },
 
+  // ----- IMPACT ACT II: THE SECOND DETONATOR -----
+  {
+    id: 'q_impact_second_detonator',
+    worldId: 'impact',
+    category: 'main_arc',
+    title: 'The Second Detonator',
+    giver: 'Engineer Nia Voss',
+    factionId: 'harbor_remnants',
+    summary:
+      'Nia Voss traced the Helix black box to a dormant second detonator under Rustwater Signal Yard — Vane’s fail-safe to erase Old Harbor the moment the Convergence begins.',
+    rewardXp: 420,
+    rewardShards: 95,
+    rewardScrap: 70,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Engineer Nia Voss at Rustwater Signal Yard', regionId: 'impact_signal_yard', triggerKind: 'talk_region_npc', hint: 'Cross to the western edge of the basin — Rustwater Signal Yard [M for Map].' },
+      { id: 's2', title: 'Sever the Seismic Countdown at the Rustwater Trigger Tower', regionId: 'impact_signal_yard', triggerKind: 'activate_site', hint: 'Climb to the trigger-tower console beside Nia’s post and press [E].' },
+    ],
+  },
+
   // ===================== WORLD 2: WHITEOUT =====================
   {
     id: 'q_whiteout_rations',
@@ -130,6 +152,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     rewardScrap: 50,
     steps: [
       { id: 's1', title: 'Recover the Lost Expedition Black-Box', regionId: 'whiteout_glacier_ridge', triggerKind: 'activate_site', hint: 'Explore the northeast glacial ridge.' },
+    ],
+  },
+
+  // ----- WHITEOUT ACT II: THE LONG THAW -----
+  {
+    id: 'q_whiteout_long_thaw',
+    worldId: 'whiteout',
+    category: 'main_arc',
+    title: 'The Long Thaw',
+    giver: 'Ranger Maja Strand',
+    factionId: 'frostwatch_commune',
+    summary:
+      'Ranger Maja Strand has proof the endless blizzard is an engineered carrier wave for Vane’s signal. Shut down the Deep-Ice Gauge Array on the eastern shelf before the buried things under the glacier wake.',
+    rewardXp: 450,
+    rewardShards: 105,
+    rewardScrap: 75,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Ranger Maja Strand at Whiteglass Listening Post', regionId: 'whiteout_whiteglass_post', triggerKind: 'talk_region_npc', hint: 'Head to the eastern shelf — Whiteglass Listening Post [M for Map].' },
+      { id: 's2', title: 'Silence the Deep-Ice Gauge Array', regionId: 'whiteout_whiteglass_post', triggerKind: 'activate_site', hint: 'Access the gauge-array console beside the outrider station [E].' },
     ],
   },
 
@@ -185,6 +227,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     ],
   },
 
+  // ----- INFERNO ACT II: THE EMBER COVENANT -----
+  {
+    id: 'q_inferno_ember_covenant',
+    worldId: 'inferno',
+    category: 'main_arc',
+    title: 'The Ember Covenant',
+    giver: 'Foremistress Kestrel Rho',
+    factionId: 'foundry_guild',
+    summary:
+      'Foremistress Kestrel Rho read the caldera’s gauges: the volcano is being stoked as Vane’s forge. Open the mantle pressure valve at Emberfall Watch before Inferno tears itself apart.',
+    rewardXp: 480,
+    rewardShards: 110,
+    rewardScrap: 80,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Foremistress Kestrel Rho at Emberfall Watch', regionId: 'inferno_emberfall_watch', triggerKind: 'talk_region_npc', hint: 'Follow the eastern rim to Emberfall Watch [M for Map].' },
+      { id: 's2', title: 'Open the Mantle Pressure Valve', regionId: 'inferno_emberfall_watch', triggerKind: 'activate_site', hint: 'Turn the pressure valve console on the watch platform [E].' },
+    ],
+  },
+
   // ===================== WORLD 4: DROWNING =====================
   {
     id: 'q_drowning_prisms',
@@ -233,6 +295,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     rewardScrap: 50,
     steps: [
       { id: 's1', title: 'Recover the Abyssal Sonar Chart', regionId: 'drowning_coral_spires', triggerKind: 'activate_site', hint: 'Explore the northeast bioluminescent coral canyon.' },
+    ],
+  },
+
+  // ----- DROWNING ACT II: WHAT THE TIDE KEPT -----
+  {
+    id: 'q_drowning_tide_kept',
+    worldId: 'drowning',
+    category: 'main_arc',
+    title: 'What the Tide Kept',
+    giver: 'Bellkeeper Oskar Ren',
+    factionId: 'deep_tide_archivists',
+    summary:
+      'Bellkeeper Oskar Ren knows the song beneath Drowning has changed key — it is counting down. Ring the tidebell carillon at Saltglass Chapel to answer it and hold back the sea.',
+    rewardXp: 510,
+    rewardShards: 115,
+    rewardScrap: 80,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Bellkeeper Oskar Ren at Saltglass Chapel', regionId: 'drowning_saltglass_chapel', triggerKind: 'talk_region_npc', hint: 'Swim to the western shelf — Saltglass Chapel [M for Map].' },
+      { id: 's2', title: 'Ring the Tidebell Carillon', regionId: 'drowning_saltglass_chapel', triggerKind: 'activate_site', hint: 'Rally at the carillon console inside the chapel ruins [E].' },
     ],
   },
 
@@ -287,6 +369,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     ],
   },
 
+  // ----- VOIDFALL ACT II: THE NAME IN THE STATIC -----
+  {
+    id: 'q_voidfall_name_static',
+    worldId: 'voidfall',
+    category: 'main_arc',
+    title: 'The Name in the Static',
+    giver: 'Wren Halden, the Cartographer',
+    factionId: 'null_walkers',
+    summary:
+      'The Cartographer has walked every branch of Voidfall and found the same destination in each: a house, and a name Julian Vane is trying to reach. Read the Unwritten Map at The Halfway House.',
+    rewardXp: 540,
+    rewardShards: 120,
+    rewardScrap: 85,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Wren Halden at The Halfway House', regionId: 'voidfall_halfway_house', triggerKind: 'talk_region_npc', hint: 'Drift to the southern edge of the basin — The Halfway House [M for Map].' },
+      { id: 's2', title: 'Read the Unwritten Map', regionId: 'voidfall_halfway_house', triggerKind: 'activate_site', hint: 'Study the map frame beside the waystation [E].' },
+    ],
+  },
+
   // ===================== WORLD 6: EXTINCTION =====================
   {
     id: 'q_extinction_origin',
@@ -335,6 +437,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     rewardScrap: 65,
     steps: [
       { id: 's1', title: 'Activate the Wildlife Tracking Beacon', regionId: 'extinction_apex_hunting_grounds', triggerKind: 'activate_site', hint: 'Explore the northeast hunting valley.' },
+    ],
+  },
+
+  // ----- EXTINCTION ACT II: THE GARDEN'S VERDICT -----
+  {
+    id: 'q_extinction_garden_verdict',
+    worldId: 'extinction',
+    category: 'main_arc',
+    title: 'The Garden’s Verdict',
+    giver: 'Gardener Teni',
+    factionId: 'symbiosis_commune',
+    summary:
+      'In the Rotbloom Nursery, Gardener Teni guards the oldest voice of the Symbiote — the garden the species was bred to heal, before Vane stole it. Restore the seed archive to quiet the grieving brood.',
+    rewardXp: 570,
+    rewardShards: 125,
+    rewardScrap: 85,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Gardener Teni at the Rotbloom Nursery', regionId: 'extinction_rotbloom_nursery', triggerKind: 'talk_region_npc', hint: 'Follow the western treeline to the Rotbloom Nursery [M for Map].' },
+      { id: 's2', title: 'Restore the Seed-Archive Termitarium', regionId: 'extinction_rotbloom_nursery', triggerKind: 'activate_site', hint: 'Wake the seed-archive console in the nursery [E].' },
     ],
   },
 
@@ -389,6 +511,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     ],
   },
 
+  // ----- WARFRONT ACT II: THE QUIET ARMISTICE -----
+  {
+    id: 'q_warfront_quiet_armistice',
+    worldId: 'warfront',
+    category: 'main_arc',
+    title: 'The Quiet Armistice',
+    giver: 'Field Marshal Ren Alvarez',
+    factionId: 'free_vanguard_coalition',
+    summary:
+      'Field Marshal Ren Alvarez uncovered the forged orders that started the war on Warfront. Broadcast the proof from the Cinder Accord Bridge and stop the fighting for good.',
+    rewardXp: 600,
+    rewardShards: 130,
+    rewardScrap: 90,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Meet Field Marshal Ren Alvarez at Cinder Accord Bridge', regionId: 'warfront_cinder_bridge', triggerKind: 'talk_region_npc', hint: 'Push to the western flank — Cinder Accord Bridge [M for Map].' },
+      { id: 's2', title: 'Broadcast the Forged Orders from the Armistice Relay', regionId: 'warfront_cinder_bridge', triggerKind: 'activate_site', hint: 'Transmit from the armistice relay console on the bridge [E].' },
+    ],
+  },
+
   // ===================== WORLD 8: SINGULARITY =====================
   {
     id: 'q_singularity_truth',
@@ -436,6 +578,26 @@ export const OPEN_WORLD_QUESTS: readonly OpenWorldQuestDef[] = [
     rewardScrap: 80,
     steps: [
       { id: 's1', title: 'Calibrate the Final Stabilizer Lens', regionId: 'singularity_horizon_spire', triggerKind: 'activate_site', hint: 'Climb to the northeast Horizon Spire.' },
+    ],
+  },
+
+  // ----- SINGULARITY ACT II: THE UNBROKEN ROOM -----
+  {
+    id: 'q_singularity_unbroken_room',
+    worldId: 'singularity',
+    category: 'main_arc',
+    title: 'The Unbroken Room',
+    giver: 'Resonant Elena Vane (Memory)',
+    factionId: 'haven_alliance',
+    summary:
+      'A residual memory of Elena Vane keeps the Unbroken Room — the one place the Fracture never touched. Read the Seam Witness record to understand what Julian Vane is really fighting for before the Convergence.',
+    rewardXp: 650,
+    rewardShards: 140,
+    rewardScrap: 95,
+    factionRepGain: 35,
+    steps: [
+      { id: 's1', title: 'Enter The Unbroken Room and speak with the Resonant Memory', regionId: 'singularity_unbroken_room', triggerKind: 'talk_region_npc', hint: 'Walk to the sunlit room at the southern edge of the Convergence [M for Map].' },
+      { id: 's2', title: 'View the Seam Witness Record', regionId: 'singularity_unbroken_room', triggerKind: 'activate_site', hint: 'Open the Seam Witness Console beside Elena’s memory [E].' },
     ],
   },
 ];

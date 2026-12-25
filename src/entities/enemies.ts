@@ -51,6 +51,11 @@ export interface BossCallbacks {
   onBossSlam: (pos: THREE.Vector3, radius: number, color?: number) => void;
   onBossPhase2: (bossPos: THREE.Vector3, label?: string) => void;
   onEnemyRoar: (isBoss: boolean) => void;
+  /**
+   * Fired when damage originating INSIDE the manager (e.g. Gravity Shift lift fall damage) kills a
+   * unit. Without this, such kills skipped handleEnemyKilled: no score, no boss outro, mission stuck.
+   */
+  onEnemyKilled?: (kind: EnemyKind, pos: THREE.Vector3) => void;
   onBossSignature?: (event: {
     type:
       | 'ice_spikes'
@@ -422,13 +427,15 @@ export class EnemyManager {
     this.group.add(g);
 
     const hpMult = opts?.hpMultiplier ?? 1.0;
+    // Boss vitality bars were tuned down after playtests: the 740-HP Behemoth fell in ~17s of
+    // ability spam. Chapter bosses now carry ~1.6x more vitality so fights reach their phases.
     const baseHp =
       kind === 'chorus'
-        ? 1150
+        ? 1760
         : kind === 'architect_vane'
-          ? 880
+          ? 1480
           : kind === 'behemoth'
-            ? 740
+            ? 1180
             : kind === 'brute'
               ? variant === 'war_mech'
                 ? 185
@@ -442,7 +449,7 @@ export class EnemyManager {
                     : 64;
     const maxHp = Math.max(12, Math.round(baseHp * hpMult));
 
-    const maxPoise = kind === 'architect_vane' ? 140 : isBoss ? 180 : kind === 'brute' ? 75 : 35;
+    const maxPoise = kind === 'architect_vane' ? 180 : isBoss ? 240 : kind === 'brute' ? 75 : 35;
 
     let telegraphRing: THREE.Mesh | null = null;
     if (kind === 'brute' || isBoss) {
@@ -803,11 +810,13 @@ export class EnemyManager {
     arenaHalf: number,
     callbacks: BossCallbacks,
     getGroundY?: (x: number, z: number) => number,
-    difficulty?: { damageMult: number; aggression: number; maxAttackers: number }
+    difficulty?: { damageMult: number; aggression: number; maxAttackers: number; telegraphMult?: number }
   ): void {
     const dmgMult = difficulty?.damageMult ?? 1.0;
     const aggr = difficulty?.aggression ?? 1.0;
     const maxAtk = difficulty?.maxAttackers ?? 2;
+    // Difficulty-scaled telegraph window: PROTOCOL I gives 35% longer wind-ups, PROTOCOL IV 26% shorter.
+    const teleMult = difficulty?.telegraphMult ?? 1.0;
 
     // Update Symbiote corruption / magma pools
     for (let i = this.pools.length - 1; i >= 0; i--) {
@@ -931,7 +940,8 @@ export class EnemyManager {
         e.pos.y += e.vel.y * dt;
         if (e.pos.y <= groundY) {
           if (e.vel.y < -12) {
-            this.damageEnemy(e, isBossKind(e.kind) ? 52 : 36, undefined, 0, 28);
+            const fallRes = this.damageEnemy(e, isBossKind(e.kind) ? 52 : 36, undefined, 0, 28);
+            if (fallRes.killed) callbacks.onEnemyKilled?.(e.kind, e.pos.clone());
             if (e.dead) continue;
           }
           e.pos.y = groundY;
@@ -962,6 +972,12 @@ export class EnemyManager {
         e.phase2Triggered = true;
         e.speed *= 1.24;
         callbacks.onBossPhase2(e.pos.clone(), `${e.bossName ?? 'APEX BOSS'} ENRAGED — PHASE 2!`);
+      } else if (isBoss && e.kind !== 'chorus' && !e.phase3Triggered && e.hp < e.maxHp * 0.25) {
+        // Every chapter boss now has a desperate final phase below 25% vitality instead of
+        // flipping straight from phase 2 to dead.
+        e.phase3Triggered = true;
+        e.speed *= 1.14;
+        callbacks.onBossPhase2(e.pos.clone(), `${e.bossName ?? 'APEX BOSS'} — FINAL PHASE!`);
       }
       if (e.kind === 'chorus' && !e.phase3Triggered && e.hp < e.maxHp * 0.25) {
         e.phase3Triggered = true;
@@ -1002,7 +1018,7 @@ export class EnemyManager {
 
       // Unique World Boss Signature Attacks!
       if (isBoss && e.specialCooldown <= 0 && dist < 44) {
-        e.specialCooldown = e.phase2Triggered ? 6.0 : 8.0;
+        e.specialCooldown = e.phase3Triggered ? 4.6 : e.phase2Triggered ? 6.0 : 8.0;
         const bWorld = e.bossWorldId ?? (e.kind === 'chorus' ? 'chorus' : 'impact');
         if (e.kind === 'architect_vane') {
           callbacks.onBossSignature?.({
@@ -1234,7 +1250,7 @@ export class EnemyManager {
               e.attackCooldown = 1.35;
               if (e.armR) e.armR.rotation.x = -1.6;
             } else {
-              e.attackWindup = e.kind === 'architect_vane' ? 0.62 : isBoss ? 0.92 : 0.72;
+              e.attackWindup = (e.kind === 'architect_vane' ? 0.62 : isBoss ? 0.92 : 0.72) * teleMult;
               callbacks.onEnemyRoar(isBoss);
             }
           }

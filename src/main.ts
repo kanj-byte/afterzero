@@ -44,7 +44,7 @@ import {
   getChapterIndexForWorld,
   getNextDimension,
 } from './story/campaignDirector.js';
-import { getQuestsForWorld, tryAdvanceOpenWorldQuests } from './story/openWorldCampaign.js';
+import { getActiveStepForQuest, getQuestsForWorld, tryAdvanceOpenWorldQuests } from './story/openWorldCampaign.js';
 import { ARMOR_TIERS, HOME_TROPHIES, WORLD_FACTIONS } from './world/openWorldData.js';
 import { WorldSimulationEngine } from './systems/worldSimulation.js';
 import {
@@ -290,7 +290,9 @@ class AfterzeroGame {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoftShadowMap was removed in three r18x; PCFShadowMap is its supported replacement
+    // (Three already fell back to it at runtime, logging a deprecation warning).
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.fog = new THREE.FogExp2('#4b6076', 0.0044);
@@ -529,9 +531,6 @@ class AfterzeroGame {
               r.progress = 1;
             }
             if (r.stabilized) count++;
-          }
-          if (this.missionPhase === 'impact_relays' && count >= this.dimensionWorld.relays.length) {
-            this.triggerBossEncounter();
           }
           const boss = this.enemies.getBoss();
           if (boss && bossHp > 0 && bossHp < boss.hp) {
@@ -957,9 +956,11 @@ class AfterzeroGame {
 
   private isDimensionCampaignClimaxReady(dimId: PlayableDimensionId): boolean {
     const qs = getQuestsForWorld(dimId);
-    const mainQ = qs.find((q) => q.category === 'main_arc');
+    // Every main-storyline act in the dimension (Act I + Act II) must be completed...
+    const mainQs = qs.filter((q) => q.category === 'main_arc');
+    const mainDone = mainQs.every((q) => this.save.completedQuests.includes(q.id));
+    // ...plus at least one faction storyline / exploration mystery (or the optional world boss).
     const sideQs = qs.filter((q) => q.category !== 'main_arc');
-    const mainDone = mainQ ? this.save.completedQuests.includes(mainQ.id) : true;
     const sideOrBossDone =
       sideQs.some((q) => this.save.completedQuests.includes(q.id)) ||
       this.save.defeatedWorldBosses.includes(OPTIONAL_WORLD_BOSSES[dimId].id);
@@ -1840,7 +1841,7 @@ class AfterzeroGame {
 
     const chapterNum = getChapterIndexForWorld(dimId);
     const plan = CHAPTER_PLANS[dimId];
-    this.missionPhase = this.multiplayer.isConnected() ? 'impact_relays' : 'chapter_arrival';
+    this.missionPhase = 'chapter_arrival';
     if (!this.multiplayer.isConnected() && chapterNum > 0) {
       this.save.activeCampaignWorld = dimId;
       if (this.save.campaignChapter < chapterNum) {
@@ -2235,7 +2236,7 @@ class AfterzeroGame {
       this.player.getInfectionStage() >= 4 ||
       (this.player.getInfectionStage() >= 2 && this.save.symbioteMutations.includes('parasitic_siphon'))
     ) {
-      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
+      if (this.player.hp > 0) this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
     }
     if (res.killed) {
       this.handleEnemyKilled(e.kind, e.pos);
@@ -2623,7 +2624,7 @@ class AfterzeroGame {
   }
 
   public castAbility(slot: number): boolean {
-    if (this.screen !== 'playing' || this.hud.isDialogueOpen() || this.hud.isModalOpen()) return false;
+    if (this.screen !== 'playing' || this.player.hp <= 0 || this.hud.isDialogueOpen() || this.hud.isModalOpen()) return false;
     const debris = this.getActiveDebris();
     const combatActive = Boolean(
       this.dimensionWorld ||
@@ -2680,7 +2681,7 @@ class AfterzeroGame {
   }
 
   public castSymbioteAbility(slotIdx: SymbioteAbilitySlotIndex): boolean {
-    if (this.screen !== 'playing' || this.hud.isDialogueOpen() || this.hud.isModalOpen()) return false;
+    if (this.screen !== 'playing' || this.player.hp <= 0 || this.hud.isDialogueOpen() || this.hud.isModalOpen()) return false;
     const stage = this.player.getInfectionStage();
     const res = this.symbiote.castSymbioteAbility(slotIdx, stage, this.save.symbioteMutations);
     if (!res.ok || !res.stats) {
@@ -2778,7 +2779,7 @@ class AfterzeroGame {
   }
 
   private purgeOrCureInfection(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.player.hp <= 0) return;
     if (this.player.infection <= 1) {
       this.hud.showAlert('BIO-SIGNATURE ALREADY CLEAN', 1.4);
       return;
@@ -2905,7 +2906,7 @@ class AfterzeroGame {
   }
 
   private useMedInjector(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.player.hp <= 0) return;
     if (this.save.medInjectors <= 0) {
       this.hud.showAlert('NO NANO-MED INJECTORS — CRAFT AT FORGE!', 1.8);
       return;
@@ -3168,7 +3169,7 @@ class AfterzeroGame {
           bossWorldId: dimId,
           tint: atmo.bossTint,
           scale: atmo.bossScale,
-          hpMultiplier: (1 + (worldIndex - 1) * 0.14) * squadScale * diff.enemyHpMult,
+          hpMultiplier: (1 + (worldIndex - 1) * 0.18) * squadScale * diff.enemyHpMult,
         });
       }
     }
@@ -3334,7 +3335,9 @@ class AfterzeroGame {
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (this.hud.isDialogueOpen()) {
           this.hud.closeDialogue();
-        } else if (this.hud.isModalOpen() && this.screen === 'playing') {
+        } else if (this.hud.isModalOpen()) {
+          // Close any open modal on every screen (title, hub, paused, gameplay) — previously
+          // Escape did nothing while a menu modal was open on the title screen.
           this.hud.closeModal();
         } else if (this.screen === 'playing') {
           this.pauseGame();
@@ -3538,6 +3541,40 @@ class AfterzeroGame {
       }
       if (heavy) this.camShake = Math.max(this.camShake, 0.4);
     }
+  }
+
+  /** Compass target for the active story step (solo campaign): where to walk to advance the plot. */
+  private getActiveStoryCompassTarget(dw: DimensionWorldContext): { pos: THREE.Vector3; label: string } | null {
+    const quests = getQuestsForWorld(dw.worldId);
+    const ordered = [...quests.filter((q) => q.category === 'main_arc'), ...quests.filter((q) => q.category !== 'main_arc')];
+    for (const q of ordered) {
+      const step = getActiveStepForQuest(q, this.save.completedQuests, this.save.questStepProgress);
+      if (!step) continue;
+      const reg = dw.regions.find((r) => r.def.id === step.regionId);
+      if (!reg) continue;
+      const pos = step.triggerKind === 'talk_region_npc' ? reg.npcPos ?? reg.pos : reg.sitePos ?? reg.pos;
+      return { pos, label: q.title.toUpperCase().slice(0, 24) };
+    }
+    return null;
+  }
+
+  /** Ends the run after HP has reached zero: collapse finished (or co-op downed timer expired). */
+  private finishPlayerDefeat(): void {
+    this.player.downed = false;
+    this.sound.setBossActive(false);
+    this.sound.playStinger('defeat');
+    this.screen = 'gameover';
+    this.releasePointerLock();
+    this.enableTouchControls(false);
+    const relays = this.dimensionWorld?.relays ?? [];
+    this.hud.openEndModal(
+      false,
+      this.activeWorld,
+      Math.floor(this.score),
+      relays.filter((r) => r.stabilized).length,
+      relays.length || 3
+    );
+    this.syncWindowState();
   }
 
   private stepSimulation(dt: number): void {
@@ -3925,19 +3962,18 @@ class AfterzeroGame {
             onBossSlam: (pos, radius, col) => this.vfx.emitBurst(pos, col ?? 0xff3b7d, 16),
             onBossPhase2: () => {},
             onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
+            onEnemyKilled: (kind, pos) => this.handleEnemyKilled(kind, pos),
           },
           this.havenWorld.getGroundY,
           {
             damageMult: diff.enemyDamageMult * 0.85,
             aggression: diff.enemyAggression,
             maxAttackers: diff.maxSimultaneousAttackers,
+            telegraphMult: diff.telegraphMult,
           }
         );
-        // Never allow permanent death during the Prologue teaching fight — auto-surge recover at 15 HP
-        if (this.player.hp < 15) {
-          this.player.hp = 45;
-          this.hud.showAlert('EXO-RIG EMERGENCY STABILIZER ENGAGED!', 2.0);
-        }
+        // The Prologue fight obeys the same death rules as the rest of the game: no emergency
+        // top-up that silently kept the player alive at low HP.
       } else {
         this.sound.setCombatIntensity(0);
       }
@@ -3959,8 +3995,9 @@ class AfterzeroGame {
       }
 
       if (
-        this.player.pos.distanceTo(this.havenWorld.purifierPos) < 3.0 ||
-        this.player.pos.distanceTo(this.havenWorld.medPurifierPos) < 3.0
+        this.player.hp > 0 &&
+        (this.player.pos.distanceTo(this.havenWorld.purifierPos) < 3.0 ||
+          this.player.pos.distanceTo(this.havenWorld.medPurifierPos) < 3.0)
       ) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 30 * dt);
         this.player.infection = Math.max(0, this.player.infection - 40 * dt);
@@ -4186,7 +4223,7 @@ class AfterzeroGame {
         }
       }
       for (const pad of rz.purifiers) {
-        if (this.player.pos.distanceTo(pad) < 3.0) {
+        if (this.player.hp > 0 && this.player.pos.distanceTo(pad) < 3.0) {
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 26 * dt);
           this.player.infection = Math.max(0, this.player.infection - 38 * dt);
         }
@@ -4215,6 +4252,7 @@ class AfterzeroGame {
           onBossSlam: (pos, rad, col) => rz.spawnShockwave(pos, col ?? 0xff2e5b, rad),
           onBossPhase2: () => {},
           onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
+          onEnemyKilled: (kind, pos) => this.handleEnemyKilled(kind, pos),
         });
       }
 
@@ -4256,7 +4294,7 @@ class AfterzeroGame {
       });
 
       // Mid-mission Dynamic Fracture Events!
-      if (isAuthority && (this.missionPhase === 'impact_relays' || this.missionPhase === 'impact_boss')) {
+      if (isAuthority && (this.missionPhase === 'chapter_explore' || this.missionPhase === 'impact_boss')) {
         this.fractureEventTimer -= dt;
         if (this.fractureEventTimer <= 0) {
           this.fractureEventTimer = 38 + Math.random() * 16;
@@ -4352,6 +4390,10 @@ class AfterzeroGame {
       dw.updateStreamingAndLife(dt, this.elapsed, this.player.pos, dayNight.nightFactor);
 
       // Discover Open-World Regions on exploration & check Ziplines / Settlement NPCs / Story Sites / Random Encounters!
+      // Settlement NPCs and story consoles often stand within a few metres of each other (e.g. Old Harbor's
+      // Mayor patrols right beside the power switchgear). Collect every in-range candidate and let the
+      // NEAREST one own the [E] prompt, instead of letting whichever is declared first always win.
+      const regionInteractCandidates: Array<{ dist: number; text: string; action: () => void }> = [];
       for (const reg of dw.regions) {
         const dReg = Math.hypot(this.player.pos.x - reg.pos.x, this.player.pos.z - reg.pos.z);
         if (dReg < reg.def.radius && !this.save.discoveredRegions.includes(reg.def.id)) {
@@ -4362,85 +4404,99 @@ class AfterzeroGame {
           void this.persistSave();
         }
         // Living Settlement / Faction NPC Conversation
-        if (
-          reg.npcPos &&
-          reg.def.npcName &&
-          reg.def.npcDialogue &&
-          !interactText &&
-          !this.hud.isDialogueOpen() &&
-          this.player.pos.distanceTo(reg.npcPos) < 4.4
-        ) {
-          interactText = `[E] TALK TO ${reg.def.npcName} (${reg.def.npcRole ?? 'SETTLEMENT'})`;
-          this.currentInteractAction = () => {
-            this.player.triggerInteractAnimation();
-            this.releasePointerLock();
-            this.hud.openCustomDialogue(reg.def.name.toUpperCase(), reg.def.npcDialogue!, 'CONTINUE', () => {
-              this.addFactionReputation(reg.def.npcFactionId, 15);
-              const qRes = tryAdvanceOpenWorldQuests(
-                dw.worldId,
-                reg.def.id,
-                'talk_region_npc',
-                this.save.completedQuests,
-                this.save.questStepProgress
-              );
-              for (const pq of qRes.progressedQuests) {
-                if (pq.completed) {
-                  this.awardXpAndScore(pq.quest.rewardXp, 500, pq.quest.rewardShards, pq.quest.rewardScrap);
-                  this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 25);
-                  this.sound.playStinger('objective');
-                  this.hud.showAlert(`QUEST COMPLETE: ${pq.quest.title.toUpperCase()}!`, 3.6);
-                } else {
-                  this.hud.showAlert(`QUEST UPDATED: ${pq.quest.title.toUpperCase()}`, 2.8);
-                }
-              }
-              void this.persistSave();
+        if (reg.npcPos && reg.def.npcName && reg.def.npcDialogue && !interactText && !this.hud.isDialogueOpen()) {
+          const npcDist = this.player.pos.distanceTo(reg.npcPos);
+          if (npcDist < 4.4) {
+            regionInteractCandidates.push({
+              dist: npcDist,
+              text: `[E] TALK TO ${reg.def.npcName} (${reg.def.npcRole ?? 'SETTLEMENT'})`,
+              action: () => {
+                this.player.triggerInteractAnimation();
+                this.releasePointerLock();
+                this.hud.openCustomDialogue(reg.def.name.toUpperCase(), reg.def.npcDialogue!, 'CONTINUE', () => {
+                  this.addFactionReputation(reg.def.npcFactionId, 15);
+                  const qRes = tryAdvanceOpenWorldQuests(
+                    dw.worldId,
+                    reg.def.id,
+                    'talk_region_npc',
+                    this.save.completedQuests,
+                    this.save.questStepProgress
+                  );
+                  // Doing story work anywhere in the dimension moves the chapter out of the
+                  // arrival beat even if the field contact was never met first.
+                  if (this.missionPhase === 'chapter_arrival' && qRes.progressedQuests.length > 0) {
+                    this.missionPhase = 'chapter_explore';
+                    dw.setStoryBeaconInspected(true);
+                  }
+                  for (const pq of qRes.progressedQuests) {
+                    if (pq.completed) {
+                      this.awardXpAndScore(pq.quest.rewardXp, 500, pq.quest.rewardShards, pq.quest.rewardScrap);
+                      this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 25);
+                      this.sound.playStinger('objective');
+                      this.hud.showAlert(`QUEST COMPLETE: ${pq.quest.title.toUpperCase()}!`, 3.6);
+                    } else {
+                      this.hud.showAlert(`QUEST UPDATED: ${pq.quest.title.toUpperCase()}`, 2.8);
+                    }
+                  }
+                  void this.persistSave();
+                });
+              },
             });
-          };
+          }
         }
         // Regional Story / Sabotage / Vault / Puzzle Site Interaction
-        if (
-          reg.sitePos &&
-          !reg.siteActivated &&
-          reg.def.siteActionLabel &&
-          !interactText &&
-          this.player.pos.distanceTo(reg.sitePos) < 4.2
-        ) {
-          interactText = reg.def.siteActionLabel;
-          this.currentInteractAction = () => {
-            this.player.triggerInteractAnimation();
-            dw.setRegionSiteActivated(reg.def.id, true);
-            this.sound.playRelayStabilized();
-            this.vfx.emitBurst(reg.sitePos!, new THREE.Color(reg.def.accent).getHex(), 20);
-            this.awardXpAndScore(140, 320, 30, 25);
-            this.addFactionReputation(reg.def.npcFactionId, 20);
-            if (reg.def.id === 'singularity_allied_staging') {
-              this.player.hp = this.player.maxHp;
-              this.player.energy = 100;
-            }
-            const qRes = tryAdvanceOpenWorldQuests(
-              dw.worldId,
-              reg.def.id,
-              'activate_site',
-              this.save.completedQuests,
-              this.save.questStepProgress
-            );
-            if (qRes.progressedQuests.length > 0) {
-              for (const pq of qRes.progressedQuests) {
-                if (pq.completed) {
-                  this.awardXpAndScore(pq.quest.rewardXp, 600, pq.quest.rewardShards, pq.quest.rewardScrap);
-                  this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 30);
-                  this.sound.playStinger('objective');
-                  this.hud.showAlert(`STORYLINE COMPLETE: ${pq.quest.title.toUpperCase()} (+${pq.quest.rewardShards} SHARDS)`, 4.0);
-                } else {
-                  this.hud.showAlert(`OBJECTIVE COMPLETE: ${pq.stepTitle}`, 3.2);
+        if (reg.sitePos && !reg.siteActivated && reg.def.siteActionLabel && !interactText) {
+          const siteDist = this.player.pos.distanceTo(reg.sitePos);
+          if (siteDist < 4.2) {
+            regionInteractCandidates.push({
+              dist: siteDist,
+              text: reg.def.siteActionLabel,
+              action: () => {
+                this.player.triggerInteractAnimation();
+                dw.setRegionSiteActivated(reg.def.id, true);
+                this.sound.playRelayStabilized();
+                this.vfx.emitBurst(reg.sitePos!, new THREE.Color(reg.def.accent).getHex(), 20);
+                this.awardXpAndScore(140, 320, 30, 25);
+                this.addFactionReputation(reg.def.npcFactionId, 20);
+                if (reg.def.id === 'singularity_allied_staging') {
+                  this.player.hp = this.player.maxHp;
+                  this.player.energy = 100;
                 }
-              }
-            } else {
-              this.hud.showAlert(`${reg.def.siteTitle?.toUpperCase() ?? 'SITE'} COMPLETED (+30 SHARDS, +25 SCRAP)`, 3.2);
-            }
-            void this.persistSave();
-          };
+                const qRes = tryAdvanceOpenWorldQuests(
+                  dw.worldId,
+                  reg.def.id,
+                  'activate_site',
+                  this.save.completedQuests,
+                  this.save.questStepProgress
+                );
+                if (this.missionPhase === 'chapter_arrival' && qRes.progressedQuests.length > 0) {
+                  this.missionPhase = 'chapter_explore';
+                  dw.setStoryBeaconInspected(true);
+                }
+                if (qRes.progressedQuests.length > 0) {
+                  for (const pq of qRes.progressedQuests) {
+                    if (pq.completed) {
+                      this.awardXpAndScore(pq.quest.rewardXp, 600, pq.quest.rewardShards, pq.quest.rewardScrap);
+                      this.addFactionReputation(pq.quest.factionId, pq.quest.factionRepGain ?? 30);
+                      this.sound.playStinger('objective');
+                      this.hud.showAlert(`STORYLINE COMPLETE: ${pq.quest.title.toUpperCase()} (+${pq.quest.rewardShards} SHARDS)`, 4.0);
+                    } else {
+                      this.hud.showAlert(`OBJECTIVE COMPLETE: ${pq.stepTitle}`, 3.2);
+                    }
+                  }
+                } else {
+                  this.hud.showAlert(`${reg.def.siteTitle?.toUpperCase() ?? 'SITE'} COMPLETED (+30 SHARDS, +25 SCRAP)`, 3.2);
+                }
+                void this.persistSave();
+              },
+            });
+          }
         }
+      }
+      if (!interactText && regionInteractCandidates.length > 0) {
+        regionInteractCandidates.sort((a, b) => a.dist - b.dist);
+        interactText = regionInteractCandidates[0].text;
+        this.currentInteractAction = regionInteractCandidates[0].action;
       }
 
       // Dynamic Random World Encounter Resolution [E]
@@ -4533,7 +4589,7 @@ class AfterzeroGame {
               this.sound.playStinger('objective');
               this.awardXpAndScore(100, 220, 15, 10);
               if (this.missionPhase === 'chapter_arrival') {
-                this.missionPhase = 'impact_relays';
+                this.missionPhase = 'chapter_explore';
                 this.save.campaignStep = 'relays';
                 void this.persistSave();
                 this.hud.queueComms(plan.beaconDiscoveryComms, 5.4);
@@ -4554,7 +4610,7 @@ class AfterzeroGame {
           this.awardXpAndScore(100, 220, 15, 10);
           this.hud.queueComms(plan.beaconDiscoveryComms, 5.4);
           if (this.missionPhase === 'chapter_arrival') {
-            this.missionPhase = 'impact_relays';
+            this.missionPhase = 'chapter_explore';
             this.save.campaignStep = 'relays';
             void this.persistSave();
           }
@@ -4656,7 +4712,7 @@ class AfterzeroGame {
       const diff = this.getDifficulty();
       let onPad = false;
       for (const pad of dw.purifiers) {
-        if (this.player.pos.distanceTo(pad) < 3.2) {
+        if (this.player.hp > 0 && this.player.pos.distanceTo(pad) < 3.2) {
           onPad = true;
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 26 * diff.recoveryMult * dt);
           this.player.infection = Math.max(0, this.player.infection - 38 * dt);
@@ -4685,7 +4741,9 @@ class AfterzeroGame {
         }
       }
 
-      // Stabilize Fracture Relays
+      // Fracture Relay stabilization is now a CO-OP SQUAD mechanic only. The solo story campaign
+      // no longer has a relay loop: relays are inert scenery and the chapter advances through
+      // story quests (talk / investigate / act) until the climax at Ground Zero unlocks.
       let stabilizedCount = 0;
       let nearestUnstable: { pos: THREE.Vector3; name: string; dist: number } | null = null;
       for (const r of dw.relays) {
@@ -4697,9 +4755,10 @@ class AfterzeroGame {
         if (!nearestUnstable || d < nearestUnstable.dist) {
           nearestUnstable = { pos: r.pos, name: r.name, dist: d };
         }
+        if (!this.multiplayer.isConnected()) continue;
         if (d < 5.2) {
           if (this.missionPhase === 'chapter_arrival') {
-            this.missionPhase = 'impact_relays';
+            this.missionPhase = 'chapter_explore';
             dw.setStoryBeaconInspected(true);
           }
           r.progress = Math.min(1, r.progress + dt * 0.28);
@@ -4745,7 +4804,7 @@ class AfterzeroGame {
         ? stabilizedCount >= dw.relays.length
         : this.isDimensionCampaignClimaxReady(dw.worldId);
       if (
-        (this.missionPhase === 'impact_relays' || this.missionPhase === 'chapter_arrival') &&
+        (this.missionPhase === 'chapter_explore' || this.missionPhase === 'chapter_arrival') &&
         climaxReady &&
         !this.enemies.getBoss()
       ) {
@@ -4757,8 +4816,9 @@ class AfterzeroGame {
         }
       }
 
-      // Wave reinforcements (host or solo)
-      if (isAuthority && this.missionPhase === 'impact_relays') {
+      // Reinforcements — co-op squads only. Solo chapters rely on the story encounters
+      // already spawned in the world instead of an endless reinforcement loop.
+      if (isAuthority && this.multiplayer.isConnected() && this.missionPhase === 'chapter_explore') {
         this.waveSpawnTimer -= dt;
         const maxEnemies =
           this.multiplayer.isConnected() && this.multiplayer.getGameMode() === 'survival_coop' ? 8 : 5;
@@ -4813,12 +4873,14 @@ class AfterzeroGame {
             },
             onEnemyRoar: (isBoss) => this.sound.playSymbioteRoar(isBoss),
             onBossSignature: (ev) => this.handleBossSignatureAttack(ev),
+            onEnemyKilled: (kind, pos) => this.handleEnemyKilled(kind, pos),
           },
           dw.getGroundY,
           {
             damageMult: diff.enemyDamageMult,
             aggression: diff.enemyAggression,
             maxAttackers: diff.maxSimultaneousAttackers,
+            telegraphMult: diff.telegraphMult,
           }
         );
         if (this.multiplayer.isConnected()) {
@@ -4855,6 +4917,12 @@ class AfterzeroGame {
       } else if (boss) {
         compassTargetPos = boss.pos;
         compassLabel = 'BOSS';
+      } else if (!this.multiplayer.isConnected()) {
+        const storyTarget = this.getActiveStoryCompassTarget(dw);
+        if (storyTarget) {
+          compassTargetPos = storyTarget.pos;
+          compassLabel = storyTarget.label;
+        }
       } else if (nearestUnstable) {
         compassTargetPos = nearestUnstable.pos;
         compassLabel = 'RELAY';
@@ -4881,29 +4949,24 @@ class AfterzeroGame {
       } else {
         this.hud.setGuidedTip(null);
       }
+    }
 
-      // Handle Player Death (wait for collapse animation!) vs Co-op Downed State!
-      if (this.player.hp <= 0) {
-        const hasCoopTeammates =
-          this.multiplayer.isConnected() &&
-          this.multiplayer.getRemotePlayers().length > 0 &&
-          this.multiplayer.getGameMode() !== 'fracture_arena';
-        if (hasCoopTeammates && !this.player.downed) {
-          this.player.downed = true;
-          this.player.downedTimer = 0;
-          this.player.hp = 1;
-          this.hud.showAlert('YOU ARE DOWNED! WAIT FOR A SQUADMATE TO REVIVE YOU [U]!', 5.0);
-        } else if ((!this.player.downed && this.player.deathAnimTimer <= 0.02) || this.player.downedTimer >= 16) {
-          this.player.downed = false;
-          this.sound.setBossActive(false);
-          this.sound.playStinger('defeat');
-          this.screen = 'gameover';
-          this.releasePointerLock();
-          this.enableTouchControls(false);
-          this.hud.openEndModal(false, this.activeWorld, Math.floor(this.score), stabilizedCount, dw.relays.length);
-          this.syncWindowState();
-          return;
-        }
+    // Universal player death — applies in EVERY world (Haven, Hub, Realm Zero and dimensions).
+    // Once HP reaches zero the Vanguard falls: there is no 1-HP floor keeping him alive.
+    // Co-op with living squadmates gets a 16s downed window for a revive; solo play dies normally.
+    if (this.screen === 'playing' && this.player.hp <= 0) {
+      const hasCoopTeammates =
+        this.multiplayer.isConnected() &&
+        this.multiplayer.getRemotePlayers().length > 0 &&
+        this.multiplayer.getGameMode() !== 'fracture_arena';
+      if (hasCoopTeammates && !this.player.downed) {
+        this.player.downed = true;
+        this.player.downedTimer = 0;
+        this.player.hp = 0;
+        this.hud.showAlert('YOU ARE DOWNED! WAIT FOR A SQUADMATE TO REVIVE YOU [U]!', 5.0);
+      } else if (this.player.downed ? this.player.downedTimer >= 16 : this.player.deathAnimTimer <= 0.02) {
+        this.finishPlayerDefeat();
+        return;
       }
     }
 
@@ -5248,6 +5311,7 @@ class AfterzeroGame {
         y: Math.round(this.player.pos.y * 100) / 100,
         z: Math.round(this.player.pos.z * 100) / 100,
         yaw: Math.round(this.player.facingYaw * 100) / 100,
+        camYaw: Math.round(this.player.camYaw * 100) / 100,
       },
     };
   }
@@ -5279,7 +5343,7 @@ class AfterzeroGame {
         multiplayerRoom: null,
         remotePlayersCount: 0,
         lastCombo: null,
-        player: { x: 0, y: 0, z: 22, yaw: Math.PI },
+        player: { x: 0, y: 0, z: 22, yaw: Math.PI, camYaw: Math.PI },
       },
       sim: (seconds: number) => {
         const steps = Math.max(1, Math.round(seconds * 60));

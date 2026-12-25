@@ -522,7 +522,9 @@ export class HudManager {
     const mdiff = document.getElementById('menu-difficulty');
     if (mdiff) {
       const prof = DIFFICULTY_PROFILES[save.settings.difficulty ?? 'normal'];
-      mdiff.textContent = prof.label;
+      // Diegetic Vanguard designation instead of an abstract difficulty word.
+      // The footer label already says "PROTOCOL:", so show "II — VANGUARD STANDARD".
+      mdiff.textContent = `${prof.protocolCode.replace(/^PROTOCOL\s+/i, '')} — ${prof.protocolName}`;
     }
 
     this.applyAccessibilitySettings(save.settings);
@@ -750,7 +752,10 @@ export class HudManager {
   }
 
   public showBossIntro(title: string, epithet: string, speaker: string, line: string): void {
-    document.getElementById('bi-epithet')!.textContent = epithet;
+    // Boss title card carries the active Vanguard threat protocol so the chosen difficulty is
+    // visible in-world at the exact moment it matters.
+    const protocol = DIFFICULTY_PROFILES[this.lastSave?.settings?.difficulty ?? 'normal'];
+    document.getElementById('bi-epithet')!.textContent = `${epithet}  •  ${protocol.protocolCode}: ${protocol.threatLabel}`;
     document.getElementById('bi-title')!.textContent = title;
     document.getElementById('bi-line')!.textContent = `${speaker}: "${line}"`;
     this.bossIntroCard.classList.remove('hidden');
@@ -881,7 +886,14 @@ export class HudManager {
     activeEncounter: ActiveWorldEncounter | null
   ): void {
     const isDim = activeWorld !== 'haven' && activeWorld !== 'multiverse_hub' && activeWorld !== 'realm_zero';
-    const dimId = (isDim ? activeWorld : 'impact') as PlayableDimensionId;
+    if (!isDim) {
+      // Hub worlds (Haven, Multiverse Hub, Realm Zero) have no regional fast-travel network.
+      // Showing another dimension's pins here used to let players teleport straight into IMPACT
+      // from the title/hub and bypass the prologue and every story gate.
+      this.openNonDimensionMapModal(activeWorld, timeLabel, phaseName, weather);
+      return;
+    }
+    const dimId = activeWorld as PlayableDimensionId;
     const regions = OPEN_WORLD_REGIONS[dimId] ?? [];
     const factions = WORLD_FACTIONS[dimId] ?? [];
     const quests = getQuestsForWorld(dimId);
@@ -925,7 +937,7 @@ export class HudManager {
             }
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:11px; color:var(--muted);">Click any landmark pin to Fast Travel (${this.lastSave.discoveredRegions.length}/40 regions discovered)</span>
+            <span style="font-size:11px; color:var(--muted);">Click any landmark pin to Fast Travel (${this.lastSave.discoveredRegions.length}/48 regions discovered)</span>
             <button id="map-rest-btn" class="btn btn-small btn-amber" type="button">REST &amp; ADVANCE TIME (+6h)</button>
           </div>
         </div>
@@ -977,6 +989,46 @@ export class HudManager {
         this.closeModal();
         this.cb.onFastTravelRegion(dimId, x, z, rname);
       });
+    });
+  }
+
+  /** Local map for hub worlds: explains how to travel instead of offering cross-dimension fast travel. */
+  private openNonDimensionMapModal(
+    activeWorld: WorldId,
+    timeLabel: string,
+    phaseName: string,
+    weather: WeatherStateId
+  ): void {
+    const label =
+      activeWorld === 'haven' ? 'THE LAST HAVEN' : activeWorld === 'multiverse_hub' ? 'THE MULTIVERSE HUB' : 'REALM ZERO';
+    const blurb =
+      activeWorld === 'haven'
+        ? 'Humanity’s fortified survivor sanctuary built around the Fracture Core. Explore the districts on foot. The dimensional gateways in the Multiverse Hub lead to the eight Fracture dimensions.'
+        : activeWorld === 'multiverse_hub'
+          ? 'The dimensional transit nexus. Approach any world gateway and press [E] to transit. Each dimension unlocks by completing the previous dimension’s regional story campaign and chapter climax.'
+          : 'Your custom creator universe. Fast travel is not available here — use the Realm Zero builder tools to reshape the world.';
+    const discovered = this.lastSave.discoveredRegions.length;
+    this.modalContent.innerHTML = `
+      <div class="modal-header">
+        <h2 class="modal-title">LOCAL MAP — ${escapeHtml(label)} (${timeLabel} ${phaseName} • ${weather.toUpperCase()})</h2>
+        <button id="m-close" class="btn btn-small" type="button">CLOSE [M]</button>
+      </div>
+      <div style="background:rgba(14,22,36,0.92); border:1px solid var(--border-cyan); padding:14px 16px; font-size:13px; line-height:1.55; color:#dce9f7;">
+        ${escapeHtml(blurb)}
+      </div>
+      <div style="margin-top:10px; font-size:11px; color:var(--muted);">
+        Dimensional fast travel is available only after deploying into a Fracture dimension.
+        ${activeWorld !== 'haven' ? ` Regions discovered so far: ${discovered}/48.` : ''}
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:12px;">
+        <button id="map-rest-btn" class="btn btn-small btn-amber" type="button">REST &amp; ADVANCE TIME (+6h)</button>
+      </div>
+    `;
+    this.showModal();
+    document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    document.getElementById('map-rest-btn')!.addEventListener('click', () => {
+      this.cb.onAdvanceWorldTime(6);
+      this.closeModal();
     });
   }
 
@@ -1090,7 +1142,7 @@ export class HudManager {
         <h2 class="modal-title">OPEN-WORLD QUEST JOURNAL (${doneQuests}/${totalQuests}) &amp; LORE CODEX (${disc.size}/${LORE_LOGS.length})</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
       </div>
-      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">REGIONAL STORYLINES &amp; FACTION QUESTS (24 UNIQUE ARCS ACROSS 8 DIMENSIONS)</div>
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">REGIONAL STORYLINES &amp; FACTION QUESTS (32 UNIQUE ARCS ACROSS 8 DIMENSIONS)</div>
       <div class="world-grid">
         ${OPEN_WORLD_QUESTS.map((q) => {
           const done = this.lastSave.completedQuests.includes(q.id);
@@ -1170,7 +1222,7 @@ export class HudManager {
       <div style="background: rgba(45,226,255,0.08); border: 1px solid var(--border-cyan); padding: 12px 14px;">
         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size: 11px; letter-spacing: 0.16em; color: var(--cyan);">
           <span>CAMPAIGN PROGRESS (${clearedCount} / 8 DIMENSIONS STABILIZED)</span>
-          <span style="color:var(--amber);">DIFFICULTY: ${escapeHtml(diffProf.label)}</span>
+          <span style="color:var(--amber);">PROTOCOL: ${escapeHtml(diffProf.protocolCode)} — ${escapeHtml(diffProf.protocolName)} (${escapeHtml(diffProf.label)})</span>
         </div>
         <div style="font-size: 16px; font-weight: 700; margin-top: 4px; color: var(--amber);">${escapeHtml(ending.title)}</div>
         <div style="font-size: 13px; color: var(--muted); margin-top: 4px;">${escapeHtml(ending.epilogue)}</div>
@@ -1911,17 +1963,18 @@ export class HudManager {
       </div>
 
       <div style="background:rgba(16,26,42,0.92); border:1px solid var(--border-amber); padding:11px 13px; display:flex; flex-direction:column; gap:8px;">
-        <div style="font-size:11px; letter-spacing:0.15em; color:var(--amber);">COMBAT &amp; SURVIVAL DIFFICULTY</div>
+        <div style="font-size:11px; letter-spacing:0.15em; color:var(--amber);">VANGUARD THREAT PROTOCOL — COMBAT &amp; SURVIVAL DIFFICULTY</div>
         <div style="display:flex; gap:7px; flex-wrap:wrap;">
           ${difficulties
             .map((d) => {
               const prof = DIFFICULTY_PROFILES[d];
               const active = (settings.difficulty ?? 'normal') === d;
-              return `<button class="btn btn-small s-diff ${active ? 'btn-amber' : ''}" data-d="${d}" type="button">${prof.label}</button>`;
+              return `<button class="btn btn-small s-diff ${active ? 'btn-amber' : ''}" data-d="${d}" type="button">${prof.protocolCode} · ${prof.label}</button>`;
             })
             .join('')}
         </div>
-        <div style="font-size:12px; color:#d8e8fa;">${escapeHtml(activeDiff.summary)}</div>
+        <div style="font-size:12px; color:#d8e8fa;"><b style="color:var(--amber);">${escapeHtml(activeDiff.protocolCode)} — ${escapeHtml(activeDiff.protocolName)}</b> &bull; ${escapeHtml(activeDiff.threatLabel)} &bull; ${escapeHtml(activeDiff.summary)}</div>
+        <div style="font-size:11px; color:var(--muted);">Enemy vitality &times;${activeDiff.enemyHpMult.toFixed(2)} &bull; Incoming damage &times;${activeDiff.enemyDamageMult.toFixed(2)} &bull; Attack telegraph window &times;${activeDiff.telegraphMult.toFixed(2)} &bull; Max simultaneous attackers ${activeDiff.maxSimultaneousAttackers} &bull; Recovery &times;${activeDiff.recoveryMult.toFixed(2)}</div>
       </div>
 
       <div style="font-size:12px; letter-spacing:0.12em; color:var(--cyan);">ACCESSIBILITY &amp; SUBTITLES</div>
@@ -2205,7 +2258,7 @@ export class HudManager {
       </p>
       <div style="display:flex; gap:16px; flex-wrap:wrap; background:rgba(14,22,36,0.92); padding:12px; border:1px solid rgba(255,255,255,0.12);">
         <div>MISSION SCORE: <b style="color:var(--amber)">${score}</b></div>
-        <div>RELAYS STABILIZED: <b style="color:var(--cyan)">${relays} / ${relaysTotal}</b></div>
+        <div>STORYLINES COMPLETED: <b style="color:var(--cyan)">${this.lastSave.completedQuests.length} / ${OPEN_WORLD_QUESTS.length}</b></div>
         <div>WORLDS CLEARED: <b style="color:var(--green)">${this.lastSave.completedWorlds.length} / 8</b></div>
       </div>
       ${
@@ -2416,8 +2469,11 @@ export class HudManager {
       this.waveTag.textContent = data.missionPhase === 'creator_build' ? 'BUILD MODE' : 'PLAY TEST';
     } else if (data.missionPhase === 'chapter_arrival') {
       this.waveTag.textContent = 'INVESTIGATE';
-    } else if (data.missionPhase === 'impact_relays') {
-      this.waveTag.textContent = `RELAYS ${data.relaysStabilized}/${data.relaysTotal}`;
+    } else if (data.missionPhase === 'chapter_explore') {
+      // Story-driven chapters: show storyline act progress instead of the old relay counter.
+      const dimQuests = getQuestsForWorld(data.world as PlayableDimensionId).filter((q) => q.category === 'main_arc');
+      const doneMain = dimQuests.filter((q) => this.lastSave?.completedQuests?.includes(q.id)).length;
+      this.waveTag.textContent = `STORY ${doneMain}/${dimQuests.length}`;
     } else if (data.missionPhase === 'impact_boss') {
       this.waveTag.textContent = 'BOSS ENCOUNTER';
     } else if (data.missionPhase === 'chorus_boss') {
