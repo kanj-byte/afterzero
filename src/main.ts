@@ -44,9 +44,15 @@ import {
   getChapterIndexForWorld,
   getNextDimension,
 } from './story/campaignDirector.js';
-import { tryAdvanceOpenWorldQuests } from './story/openWorldCampaign.js';
+import { getQuestsForWorld, tryAdvanceOpenWorldQuests } from './story/openWorldCampaign.js';
 import { ARMOR_TIERS, HOME_TROPHIES, WORLD_FACTIONS } from './world/openWorldData.js';
 import { WorldSimulationEngine } from './systems/worldSimulation.js';
+import {
+  OPTIONAL_WORLD_BOSSES,
+  computeSkillBonuses,
+  unlockSkillNodeInSave,
+  type ComputedSkillBonuses,
+} from './systems/rpgSystem.js';
 import {
   BOSS_INTROS,
   CHAPTER_OUTROS,
@@ -113,6 +119,7 @@ import type {
   RealmZeroStoryConfig,
   SaveData,
   ScreenState,
+  SkillNodeId,
   SymbioteMutationId,
   WeaponId,
   WorldId,
@@ -120,6 +127,10 @@ import type {
 
 const SAVE_KEY = 'afterzero_save_v3';
 const LEGACY_SAVE_KEYS = ['afterzero_save_v2', 'afterzero_save_v1'];
+
+function saveKeyForSlot(slot: 1 | 2 | 3): string {
+  return slot === 1 ? SAVE_KEY : `afterzero_save_slot${slot}_v3`;
+}
 
 const PLAYABLE_BIOMES: PlayableDimensionId[] = [
   'impact',
@@ -187,6 +198,10 @@ class AfterzeroGame {
   private realmZeroWorld: RealmZeroContext | null = null;
 
   private save: SaveData = structuredClone(DEFAULT_SAVE);
+  private activeSaveSlot: 1 | 2 | 3 = 1;
+  private skillBonuses: ComputedSkillBonuses = computeSkillBonuses([]);
+  private lastSpaceTapMs = 0;
+  private activeOptionalBossId: string | null = null;
   private screen: ScreenState = 'title';
   private activeWorld: WorldId = 'haven';
   private missionPhase: MissionPhase = 'haven_explore';
@@ -545,6 +560,10 @@ class AfterzeroGame {
       onUnlockOrEquipWeapon: (id) => this.unlockOrEquipWeapon(id),
       onUpgradeWeapon: (id) => this.upgradeWeapon(id),
       onUnlockOrEquipArmor: (id) => this.unlockOrEquipArmor(id),
+      onUnlockSkillNode: (id) => this.unlockSkillNode(id),
+      onSwitchSaveSlot: (slot) => void this.switchSaveSlot(slot),
+      onStartNewGameInSlot: (slot) => void this.startNewGameInSlot(slot),
+      getActiveSaveSlot: () => this.activeSaveSlot,
       onSelectFightingStyle: (id) => this.selectFightingStyle(id),
       onSelectHomeTheme: (id) => this.selectHomeTheme(id),
       onAdvanceWorldTime: (hours) => this.advanceWorldTime(hours),
@@ -659,11 +678,13 @@ class AfterzeroGame {
     this.archMats = createArchitecturalMaterials(this.assets);
 
     this.player = new PlayerController(this.assets);
+    this.skillBonuses = computeSkillBonuses(this.save.unlockedSkills);
     this.player.setMutations(this.save.symbioteMutations);
     this.player.setEquipment(
       this.save.customization.armorTier ?? 'recon_jacket',
       this.save.customization.fightingStyle ?? 'balanced',
-      this.save.evolutionPath
+      this.save.evolutionPath,
+      this.skillBonuses
     );
     this.player.applySuitColor(this.save.customization.suitColor);
     this.worldSim.setTimeHours(this.save.worldTimeHours ?? 9.5);
@@ -708,7 +729,7 @@ class AfterzeroGame {
 
     this.bindEvents();
     this.registerWindowHandle();
-    registerAutoSave(() => ({ [SAVE_KEY]: this.save }), { intervalMs: 12000 });
+    registerAutoSave(() => ({ [saveKeyForSlot(this.activeSaveSlot)]: this.save }), { intervalMs: 12000 });
 
     this.hud.setSaveData(this.save);
     this.hud.setReady();
@@ -772,10 +793,12 @@ class AfterzeroGame {
     this.hud.spawnFloatingText(x, y, text, color, large);
   }
 
-  private async hydrateSave(): Promise<void> {
+  private async hydrateSave(slot: 1 | 2 | 3 = this.activeSaveSlot): Promise<void> {
+    this.activeSaveSlot = slot;
+    const key = saveKeyForSlot(slot);
     try {
-      let raw = await loadState<Partial<SaveData> | null>(SAVE_KEY, null);
-      if (!raw) {
+      let raw = await loadState<Partial<SaveData> | null>(key, null);
+      if (!raw && slot === 1) {
         for (const legacy of LEGACY_SAVE_KEYS) {
           raw = await loadState<Partial<SaveData> | null>(legacy, null);
           if (raw) break;
@@ -783,6 +806,15 @@ class AfterzeroGame {
       }
       if (raw && typeof raw === 'object') {
         const def = structuredClone(DEFAULT_SAVE);
+        const completed = Array.isArray(raw.completedWorlds) ? raw.completedWorlds : [];
+        const baseUnlocked = Array.isArray(raw.unlockedWorlds) && raw.unlockedWorlds.length > 0
+          ? raw.unlockedWorlds
+          : [...def.unlockedWorlds];
+        for (const cw of completed) {
+          if (!baseUnlocked.includes(cw)) baseUnlocked.push(cw);
+          const nx = getNextDimension(cw);
+          if (nx && !baseUnlocked.includes(nx)) baseUnlocked.push(nx);
+        }
         this.save = {
           ...def,
           ...raw,
@@ -802,15 +834,16 @@ class AfterzeroGame {
           prologueCompleted: Boolean(raw.prologueCompleted),
           campaignChapter: Number.isFinite(raw.campaignChapter)
             ? (raw.campaignChapter as number)
-            : Array.isArray(raw.completedWorlds) && raw.completedWorlds.length > 0
-              ? Math.min(9, raw.completedWorlds.length + 1)
+            : completed.length > 0
+              ? Math.min(9, completed.length + 1)
               : raw.prologueCompleted
                 ? 1
                 : 0,
           campaignStep: raw.campaignStep ?? 'arrival',
           activeCampaignWorld: raw.activeCampaignWorld ?? def.activeCampaignWorld,
           seenGuidedTips: Array.isArray(raw.seenGuidedTips) ? raw.seenGuidedTips : [],
-          completedWorlds: Array.isArray(raw.completedWorlds) ? raw.completedWorlds : [],
+          completedWorlds: completed,
+          unlockedWorlds: baseUnlocked,
           abilityLevels:
             Array.isArray(raw.abilityLevels) && raw.abilityLevels.length === 8
               ? raw.abilityLevels
@@ -822,6 +855,9 @@ class AfterzeroGame {
             Array.isArray(raw.unlockedArmorTiers) && raw.unlockedArmorTiers.length > 0
               ? raw.unlockedArmorTiers
               : def.unlockedArmorTiers,
+          skillPoints: Number.isFinite(raw.skillPoints) ? (raw.skillPoints as number) : def.skillPoints,
+          unlockedSkills: Array.isArray(raw.unlockedSkills) ? raw.unlockedSkills : [],
+          defeatedWorldBosses: Array.isArray(raw.defeatedWorldBosses) ? raw.defeatedWorldBosses : [],
           symbioteMutations: Array.isArray(raw.symbioteMutations) ? raw.symbioteMutations : [],
           discoveredLore: Array.isArray(raw.discoveredLore) ? raw.discoveredLore : [],
           discoveredRegions: Array.isArray(raw.discoveredRegions) ? raw.discoveredRegions : [],
@@ -852,19 +888,82 @@ class AfterzeroGame {
             },
           },
         };
+      } else {
+        this.save = structuredClone(DEFAULT_SAVE);
       }
     } catch {
       this.save = structuredClone(DEFAULT_SAVE);
     }
+    this.skillBonuses = computeSkillBonuses(this.save.unlockedSkills);
     this.applySettings(this.save.settings);
   }
 
   private async persistSave(): Promise<void> {
     try {
-      await saveState(SAVE_KEY, this.save);
+      await saveState(saveKeyForSlot(this.activeSaveSlot), this.save);
     } catch {
       // ignore storage errors
     }
+  }
+
+  private async switchSaveSlot(slot: 1 | 2 | 3): Promise<void> {
+    await this.persistSave();
+    await this.hydrateSave(slot);
+    this.player?.setMutations(this.save.symbioteMutations);
+    this.player?.setEquipment(
+      this.save.customization.armorTier ?? 'recon_jacket',
+      this.save.customization.fightingStyle ?? 'balanced',
+      this.save.evolutionPath,
+      this.skillBonuses
+    );
+    this.player?.applySuitColor(this.save.customization.suitColor);
+    this.havenWorld?.setCompletedWorlds(this.save.completedWorlds.length);
+    this.worldSim.setTimeHours(this.save.worldTimeHours ?? 9.5);
+    this.hud.setSaveData(this.save);
+    this.hud.showAlert(`LOADED SAVE SLOT ${slot} (LVL ${this.save.level} • ${this.save.completedWorlds.length}/8 WORLDS)`, 2.8);
+  }
+
+  private async startNewGameInSlot(slot: 1 | 2 | 3): Promise<void> {
+    this.activeSaveSlot = slot;
+    this.save = structuredClone(DEFAULT_SAVE);
+    this.skillBonuses = computeSkillBonuses([]);
+    this.applySettings(this.save.settings);
+    this.player?.setMutations([]);
+    this.player?.setEquipment('recon_jacket', 'balanced', this.save.evolutionPath, this.skillBonuses);
+    this.player?.applySuitColor(this.save.customization.suitColor);
+    this.havenWorld?.setCompletedWorlds(0);
+    this.hud.setSaveData(this.save);
+    await this.persistSave();
+    this.hud.showAlert(`NEW CAMPAIGN STARTED IN SAVE SLOT ${slot}!`, 2.6);
+    this.startPrologue();
+  }
+
+  private unlockSkillNode(id: SkillNodeId): { ok: boolean; reason?: string } {
+    const res = unlockSkillNodeInSave(this.save, id);
+    if (res.ok) {
+      this.skillBonuses = computeSkillBonuses(this.save.unlockedSkills);
+      this.player.setEquipment(
+        this.save.customization.armorTier ?? 'recon_jacket',
+        this.save.customization.fightingStyle ?? 'balanced',
+        this.save.evolutionPath,
+        this.skillBonuses
+      );
+      this.sound.playStinger('level_up');
+      this.hud.setSaveData(this.save);
+      void this.persistSave();
+    }
+    return res;
+  }
+
+  private isDimensionCampaignClimaxReady(dimId: PlayableDimensionId): boolean {
+    const qs = getQuestsForWorld(dimId);
+    const mainQ = qs.find((q) => q.category === 'main_arc');
+    const sideQs = qs.filter((q) => q.category !== 'main_arc');
+    const mainDone = mainQ ? this.save.completedQuests.includes(mainQ.id) : true;
+    const sideOrBossDone =
+      sideQs.some((q) => this.save.completedQuests.includes(q.id)) ||
+      this.save.defeatedWorldBosses.includes(OPTIONAL_WORLD_BOSSES[dimId].id);
+    return mainDone && sideOrBossDone;
   }
 
   private async resetSave(): Promise<void> {
@@ -1243,17 +1342,19 @@ class AfterzeroGame {
   }
 
   private awardXpAndScore(xpGain: number, scoreGain: number, shardsGain = 0, scrapGain = 0, biomassGain = 0): void {
+    const lootMult = this.skillBonuses.lootMult;
     this.score += scoreGain;
     this.save.xp += xpGain;
-    this.save.fractureShards += shardsGain;
-    this.save.salvageScrap += scrapGain;
+    this.save.fractureShards += Math.round(shardsGain * lootMult);
+    this.save.salvageScrap += Math.round(scrapGain * lootMult);
     this.save.biomass += biomassGain;
     while (this.save.xp >= this.save.level * 500) {
       this.save.xp -= this.save.level * 500;
       this.save.level++;
+      this.save.skillPoints++;
       this.save.fractureShards += 40;
       this.sound.playStinger('level_up');
-      this.hud.showAlert(`LEVEL UP! VANGUARD LEVEL ${this.save.level} (+40 SHARDS)`, 2.8);
+      this.hud.showAlert(`LEVEL UP! LEVEL ${this.save.level} (+1 SKILL POINT & +40 SHARDS)`, 3.2);
     }
     if (this.score > this.save.highScore) {
       this.save.highScore = Math.floor(this.score);
@@ -2175,9 +2276,12 @@ class AfterzeroGame {
     this.markGuidedTipSeen('heavy');
     this.sound.playAttack(2);
     const style = this.player.getFightingStyleDef();
-    const dmgMult = this.player.getDamageMultiplier(this.save.evolutionPath) * style.heavyDamageMult;
+    const dmgMult =
+      this.player.getDamageMultiplier(this.save.evolutionPath) *
+      style.heavyDamageMult *
+      this.skillBonuses.meleeDamageMult;
     const baseDmg = 52 * dmgMult;
-    const poiseDmg = Math.round(58 * style.poiseBreakMult);
+    const poiseDmg = Math.round(58 * style.poiseBreakMult * this.skillBonuses.heavyPoiseMult);
     const fwd = this.player.getForwardDirection();
     const attackCenter = this.player.pos.clone().addScaledVector(fwd, 2.5);
 
@@ -2251,12 +2355,16 @@ class AfterzeroGame {
     const isFinisher = this.player.comboStep === 2;
     const dmgMult =
       this.player.getDamageMultiplier(this.save.evolutionPath) *
+      this.skillBonuses.meleeDamageMult *
       (isCounter ? 2.35 : isFinisher ? 1.45 : 1.0);
     const baseDmg = 24 * dmgMult;
     const fwd = this.player.getForwardDirection();
     const attackCenter = this.player.pos.clone().addScaledVector(fwd, 2.3);
 
     if (isCounter) {
+      if (this.skillBonuses.parryHeal > 0) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.skillBonuses.parryHeal);
+      }
       this.spawnWorldFloatingText(this.player.pos, 'COUNTER-RIPOSTE!', '#ffd24c', true);
       this.hitstopTimer = 0.05;
     }
@@ -2363,7 +2471,11 @@ class AfterzeroGame {
 
     const origin = new THREE.Vector3(this.player.pos.x, this.player.pos.y + 1.45, this.player.pos.z);
     const baseDir = this.player.getAimDirection();
-    const dmgMult = this.player.getDamageMultiplier(this.save.evolutionPath);
+    const aerialMult = this.player.flying || this.player.gliding ? this.skillBonuses.aerialRangedBonus : 1.0;
+    const dmgMult =
+      this.player.getDamageMultiplier(this.save.evolutionPath) *
+      this.skillBonuses.rangedDamageMult *
+      aerialMult;
 
     for (let p = 0; p < stats.pellets; p++) {
       const dir = baseDir.clone();
@@ -2881,13 +2993,33 @@ class AfterzeroGame {
     if (kind === 'behemoth' || kind === 'architect_vane') {
       this.sound.setBossActive(false);
       this.save.bossesDefeated++;
-      this.awardXpAndScore(650, 2500, 120, 40, 50);
       this.spawnActiveWorldShockwave(pos, 0x32f59b, 22, 1.0);
       this.camShake = 0.7;
       this.hitstopTimer = 0.06;
       this.unlockAchievement('first_boss');
 
       const dimId = this.dimensionWorld?.worldId;
+
+      // Optional Frontier World Boss / Dungeon Warden Defeated (separate from Main Story Climax!)
+      if (this.activeOptionalBossId && dimId && OPTIONAL_WORLD_BOSSES[dimId].id === this.activeOptionalBossId) {
+        const wb = OPTIONAL_WORLD_BOSSES[dimId];
+        this.activeOptionalBossId = null;
+        if (!this.save.defeatedWorldBosses.includes(wb.id)) {
+          this.save.defeatedWorldBosses.push(wb.id);
+          if (wb.rewardSkillPoint) this.save.skillPoints++;
+        }
+        this.awardXpAndScore(420, 1400, wb.rewardShards, wb.rewardScrap, 45);
+        this.sound.playVictory();
+        this.hud.showAlert(
+          `OPTIONAL WORLD BOSS DEFEATED: ${wb.name}! (+1 SKILL POINT, +${wb.rewardShards} SHARDS)`,
+          4.4
+        );
+        this.hud.setSaveData(this.save);
+        void this.persistSave();
+        return;
+      }
+
+      this.awardXpAndScore(650, 2500, 120, 40, 50);
 
       // CHAPTER 8 TWIST: Defeating Dr. Julian Vane breaks the Convergence seal and awakens THE CHORUS!
       if (dimId === 'singularity' && !this.multiplayer.isConnected()) {
@@ -2910,7 +3042,12 @@ class AfterzeroGame {
         const nextDim = getNextDimension(dimId);
         this.save.campaignChapter = Math.max(this.save.campaignChapter, chIdx + 1);
         this.save.campaignStep = 'gateway';
-        if (nextDim) this.save.activeCampaignWorld = nextDim;
+        if (nextDim) {
+          this.save.activeCampaignWorld = nextDim;
+          if (!this.save.unlockedWorlds.includes(nextDim)) {
+            this.save.unlockedWorlds.push(nextDim);
+          }
+        }
       }
       if (this.save.completedWorlds.length >= 3) this.unlockAchievement('world_hopper');
       this.hud.setSaveData(this.save);
@@ -3217,7 +3354,24 @@ class AfterzeroGame {
       }
 
       const kb = this.save.settings.keyBindings;
-      if (e.code === kb.jump || e.code === 'Space') this.jumpPressed = true;
+      if (e.code === kb.jump || e.code === 'Space') {
+        const nowMs = performance.now();
+        if (nowMs - this.lastSpaceTapMs < 320 && !this.player.grounded) {
+          const engaged = this.player.toggleFlight();
+          this.sound.playAbility(engaged ? 5 : 1);
+          this.hud.showAlert(engaged ? 'FRACTURE THRUSTER FLIGHT ENGAGED [SPACE CLIMB / SHIFT BOOST / Y LAND]' : 'FLIGHT DISENGAGED', 2.0);
+          this.lastSpaceTapMs = 0;
+        } else {
+          this.lastSpaceTapMs = nowMs;
+          this.jumpPressed = true;
+        }
+      }
+      if (e.code === 'KeyY') {
+        const engaged = this.player.toggleFlight();
+        this.sound.playAbility(engaged ? 5 : 1);
+        this.hud.showAlert(engaged ? 'FRACTURE THRUSTER FLIGHT ENGAGED [SPACE CLIMB / CTRL DESCEND / SHIFT BOOST]' : 'THRUSTERS OFF', 2.2);
+        return;
+      }
       if (e.code === kb.attack) this.performPrimaryAttack();
       if (e.code === 'KeyL') this.performHeavyAttack();
       if (e.code === kb.ranged) this.performRangedAttack();
@@ -3552,6 +3706,7 @@ class AfterzeroGame {
     const sprint = gp.sprint || this.keys.has(kb.sprint) || this.keys.has('ShiftRight');
     const glideHold = !this.player.grounded && (this.keys.has(kb.jump) || this.keys.has('Space'));
     const jump = gp.jump || this.jumpPressed || glideHold;
+    const descend = this.keys.has('ControlLeft') || this.keys.has('KeyC');
     this.jumpPressed = false;
 
     if (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1) {
@@ -3653,7 +3808,7 @@ class AfterzeroGame {
     this.player.update(
       dt,
       this.elapsed,
-      { moveX, moveZ, sprint, jump },
+      { moveX, moveZ, sprint, jump, descend },
       this.save.evolutionPath,
       obstacles,
       allPlatforms,
@@ -4330,6 +4485,36 @@ class AfterzeroGame {
         }
       }
 
+      // Optional Elden Ring-style World Boss / Dungeon Warden Altar [E]
+      if (
+        !dw.worldBossSummoned &&
+        !this.enemies.getBoss() &&
+        !interactText &&
+        this.player.pos.distanceTo(dw.worldBossPos) < 5.4
+      ) {
+        const wb = dw.worldBossDef;
+        const already = this.save.defeatedWorldBosses.includes(wb.id);
+        interactText = `[E] CHALLENGE OPTIONAL BOSS: ${wb.name}${already ? ' (REMATCH)' : ' (+1 SKILL POINT)'}`;
+        this.currentInteractAction = () => {
+          dw.setWorldBossSummoned(true);
+          this.activeOptionalBossId = wb.id;
+          const diff = this.getDifficulty();
+          this.enemies.spawn(wb.kind, dw.worldBossPos.clone(), {
+            name: wb.name,
+            bossWorldId: dw.worldId,
+            tint: wb.tint,
+            scale: 1.04,
+            hpMultiplier: wb.hpMultiplier * diff.enemyHpMult,
+          });
+          dw.spawnShockwave(dw.worldBossPos, wb.tint, 18, 0.85);
+          this.sound.setBossActive(true);
+          this.sound.playStinger('boss_intro');
+          this.bossIntroTimer = 2.6;
+          this.bossIntroFocusPos.copy(dw.worldBossPos);
+          this.hud.showBossIntro(wb.name, wb.epithet, 'FIELD INTEL', wb.loreNote);
+        };
+      }
+
       // Stage A Arrival: Physical Chapter Field NPC / Hologram / Villain Interaction!
       if (
         dw.fieldNpcVisible &&
@@ -4479,7 +4664,7 @@ class AfterzeroGame {
         }
       }
       if (!onPad) {
-        const ed = diff.envDrainMult;
+        const ed = diff.envDrainMult * this.skillBonuses.envDrainMult;
         if (atmo.hazardKind === 'blizzard') {
           this.envMeter = Math.max(0, this.envMeter - 3.6 * ed * dt);
           if (this.envMeter <= 1) this.player.hp = Math.max(0, this.player.hp - 5.5 * ed * dt);
@@ -4553,10 +4738,23 @@ class AfterzeroGame {
         }
       }
 
-      if ((this.missionPhase === 'impact_relays' || this.missionPhase === 'chapter_arrival') && stabilizedCount >= dw.relays.length) {
-        this.save.campaignStep = 'boss';
-        void this.persistSave();
-        this.triggerBossEncounter();
+      // Dimension-Unique Regional Campaign Climax Gate (replaces repetitive 3-relay formula!)
+      // In solo campaign: requires completing the dimension's Main Regional Arc + at least 1 Faction/Exploration Quest (or Optional Boss),
+      // then approaching Ground Zero! (Multiplayer co-op still allows rapid relay climax for fast squad sessions.)
+      const climaxReady = this.multiplayer.isConnected()
+        ? stabilizedCount >= dw.relays.length
+        : this.isDimensionCampaignClimaxReady(dw.worldId);
+      if (
+        (this.missionPhase === 'impact_relays' || this.missionPhase === 'chapter_arrival') &&
+        climaxReady &&
+        !this.enemies.getBoss()
+      ) {
+        const distCenter = Math.hypot(this.player.pos.x, this.player.pos.z);
+        if (this.multiplayer.isConnected() || distCenter < 26) {
+          this.save.campaignStep = 'boss';
+          void this.persistSave();
+          this.triggerBossEncounter();
+        }
       }
 
       // Wave reinforcements (host or solo)

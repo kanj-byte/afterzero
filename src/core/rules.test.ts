@@ -24,6 +24,12 @@ import {
 } from '../story/openWorldCampaign.js';
 import { WorldSimulationEngine } from '../systems/worldSimulation.js';
 import {
+  OPTIONAL_WORLD_BOSSES,
+  SKILL_TREE_NODES,
+  computeSkillBonuses,
+  unlockSkillNodeInSave,
+} from '../systems/rpgSystem.js';
+import {
   computeInfectionStage,
   detectAbilityCombo,
   escapeHtml,
@@ -330,4 +336,29 @@ test('WorldSimulationEngine day/night cycle and expanded 16-piece Realm Zero sto
   assert.equal(bp.story?.terrainStyle, 'hills');
   assert.equal(bp.story?.privacy, 'friends');
   assert.equal(bp.story?.npcDialogue.length, 2);
+});
+
+test('RPG Skill Tree, 8 Optional World Bosses, story-gated unlocks, and non-relay mission briefings work', () => {
+  assert.equal(SKILL_TREE_NODES.length, 12);
+  assert.equal(Object.keys(OPTIONAL_WORLD_BOSSES).length, 8);
+  // Fresh campaign starts story-gated (Impact unlocked; Whiteout..Singularity locked until earned)
+  assert.ok(DEFAULT_SAVE.unlockedWorlds.includes('impact'));
+  assert.ok(!DEFAULT_SAVE.unlockedWorlds.includes('singularity'));
+
+  // Skill tree prerequisite & bonus verification
+  const save = structuredClone(DEFAULT_SAVE);
+  save.skillPoints = 3;
+  assert.equal(unlockSkillNodeInSave(save, 'combat_parry_master').ok, false); // requires combat_precision
+  assert.equal(unlockSkillNodeInSave(save, 'combat_precision').ok, true);
+  assert.equal(unlockSkillNodeInSave(save, 'flight_thrusters').ok, true);
+  const bonuses = computeSkillBonuses(save.unlockedSkills);
+  assert.ok(bonuses.meleeDamageMult > 1.1);
+  assert.ok(bonuses.flightFuelMult < 0.7);
+  assert.ok(bonuses.flightSpeedMult > 1.15);
+
+  // Dimension-unique mission briefing replaces 3-relay copy!
+  const impBrief = getMissionBriefing('impact', 'impact_relays', 0, 3, 1, 'Old Harbor', [], {});
+  assert.match(impBrief.missionTitle, /Did the City Break the Sky/i);
+  const drwBrief = getMissionBriefing('drowning', 'impact_relays', 0, 3, 4, 'Hydro-Dome', [], {});
+  assert.match(drwBrief.missionTitle, /Song Beneath Four Hundred Meters/i);
 });

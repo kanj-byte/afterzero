@@ -24,6 +24,7 @@ import {
   type OpenWorldRegionDef,
   type ZiplineRouteDef,
 } from './openWorldData.js';
+import { OPTIONAL_WORLD_BOSSES, type OptionalWorldBossDef } from '../systems/rpgSystem.js';
 import type { ArchitectBlock, PhysicsDebris, PlayableDimensionId } from '../types.js';
 import type { ObstacleCylinder } from './havenWorld.js';
 import type { ActiveMeteor, FractureRelayNode, ShockwaveRing } from './impactWorld.js';
@@ -146,6 +147,9 @@ export interface DimensionWorldContext {
   destructibles: WorldDestructibleCrate[];
   regions: OpenWorldRegionRuntime[];
   ziplines: ZiplineRuntime[];
+  worldBossDef: OptionalWorldBossDef;
+  worldBossPos: THREE.Vector3;
+  worldBossSummoned: boolean;
   storyBeaconPos: THREE.Vector3;
   storyBeaconInspected: boolean;
   fieldNpc: FieldNpcStoryDef;
@@ -163,6 +167,7 @@ export interface DimensionWorldContext {
   setFieldNpcTalked(done: boolean): void;
   setFieldNpcVisible(visible: boolean): void;
   setRegionSiteActivated(regionId: string, done: boolean): void;
+  setWorldBossSummoned(done: boolean): void;
   setEncounterMarker(pos: THREE.Vector3 | null): void;
   updateStreamingAndLife(dt: number, elapsed: number, playerPos: THREE.Vector3, nightFactor: number): void;
   setExtractionActive(active: boolean, accentHex?: number): void;
@@ -1844,6 +1849,37 @@ export function createDimensionWorld(
   group.add(encounterGroup);
   disposables.push(encRingMat);
 
+  // Optional Elden Ring-style World Boss / Dungeon Warden Summon Altar in the outer frontier!
+  const worldBossDef = OPTIONAL_WORLD_BOSSES[worldId];
+  const wby = getGroundY(worldBossDef.x, worldBossDef.z);
+  const worldBossPos = new THREE.Vector3(worldBossDef.x, wby, worldBossDef.z);
+  let worldBossSummoned = false;
+  const wbAltarGroup = new THREE.Group();
+  wbAltarGroup.position.copy(worldBossPos);
+  const wbPlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 0.55, 12), basaltMat);
+  wbPlinth.position.y = 0.28;
+  const wbRingMat = new THREE.MeshBasicMaterial({
+    color: worldBossDef.tint,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const wbRing = new THREE.Mesh(new THREE.RingGeometry(2.9, 3.35, 32), wbRingMat);
+  wbRing.rotation.x = -Math.PI / 2;
+  wbRing.position.y = 0.1;
+  const wbObeliskMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1e28,
+    emissive: worldBossDef.tint,
+    emissiveIntensity: 1.35,
+    roughness: 0.25,
+  });
+  const wbObelisk = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), wbObeliskMat);
+  wbObelisk.position.y = 2.1;
+  wbAltarGroup.add(wbPlinth, wbRing, wbObelisk);
+  group.add(wbAltarGroup);
+  disposables.push(wbRingMat, wbObeliskMat);
+
   // 8 Breakable Supply Crates (smash with Melee/Ranged/Abilities for HP, Energy & Scrap!)
   const crateCoords: Array<{ x: number; z: number; reward: 'med' | 'energy' | 'scrap' }> = [
     { x: -6.5, z: 36, reward: 'scrap' },
@@ -2021,6 +2057,11 @@ export function createDimensionWorld(
     destructibles,
     regions,
     ziplines,
+    worldBossDef,
+    worldBossPos,
+    get worldBossSummoned() {
+      return worldBossSummoned;
+    },
     storyBeaconPos,
     get storyBeaconInspected() {
       return storyBeaconInspected;
@@ -2068,6 +2109,11 @@ export function createDimensionWorld(
         reg.siteBeaconMat.emissive.setHex(done ? 0x1ea86a : new THREE.Color(reg.def.accent).getHex());
         reg.siteBeaconMat.emissiveIntensity = done ? 0.45 : 1.25;
       }
+    },
+    setWorldBossSummoned(done: boolean) {
+      worldBossSummoned = done;
+      wbObelisk.visible = !done;
+      wbRing.visible = !done;
     },
     setEncounterMarker(pos: THREE.Vector3 | null) {
       if (pos) {

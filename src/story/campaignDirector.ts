@@ -1,4 +1,5 @@
 import type { CampaignStep, PlayableDimensionId, WorldId } from '../types.js';
+import { getActiveStepForQuest, getQuestsForWorld } from './openWorldCampaign.js';
 
 export interface CommsMessage {
   speaker: string;
@@ -747,7 +748,9 @@ export function getMissionBriefing(
   relaysStabilized: number,
   relaysTotal: number,
   campaignChapter: number,
-  districtLabel?: string
+  districtLabel?: string,
+  completedQuests: string[] = [],
+  questStepProgress: Record<string, number> = {}
 ): MissionBriefing {
   if (world === 'haven') {
     if (phase === 'prologue_training') {
@@ -844,12 +847,44 @@ export function getMissionBriefing(
   }
 
   if (phase === 'impact_relays') {
+    // Dimension-unique multi-stage regional campaign (replaces repetitive 3-relay formula!)
+    const dimId = world as PlayableDimensionId;
+    const worldQuests = getQuestsForWorld(dimId);
+    const mainQuest = worldQuests.find((q) => q.category === 'main_arc') ?? worldQuests[0];
+    const sideQuests = worldQuests.filter((q) => q.category !== 'main_arc');
+    const mainDone = mainQuest ? completedQuests.includes(mainQuest.id) : false;
+    const sideDoneCount = sideQuests.filter((q) => completedQuests.includes(q.id)).length;
+
+    if (mainQuest && !mainDone) {
+      const stepIdx = questStepProgress[mainQuest.id] ?? 0;
+      const step = getActiveStepForQuest(mainQuest, completedQuests, questStepProgress);
+      return {
+        chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
+        missionTitle: `${mainQuest.title} (Act ${stepIdx + 1}/${mainQuest.steps.length})`,
+        storyContext: mainQuest.summary,
+        activeTask: `▸ ${step?.title ?? mainQuest.summary}`,
+        hint: `${step?.hint ?? 'Press [M] for Tactical Map & Fast Travel, or [F/Double-Space] for Fracture Flight!'}`,
+      };
+    }
+
+    if (sideDoneCount < 1 && sideQuests.length > 0) {
+      const nextSide = sideQuests.find((q) => !completedQuests.includes(q.id)) ?? sideQuests[0];
+      const step = getActiveStepForQuest(nextSide, completedQuests, questStepProgress);
+      return {
+        chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
+        missionTitle: `Regional Conflict: ${nextSide.title}`,
+        storyContext: 'Complete at least 1 Faction Storyline or Exploration Mystery in this dimension to trigger the climax!',
+        activeTask: `▸ ${step?.title ?? nextSide.summary}`,
+        hint: `${step?.hint ?? 'Open Map [M] to inspect local settlements & underground vaults.'}`,
+      };
+    }
+
     return {
-      chapterLabel: plan.dimensionLabel,
+      chapterLabel: `${plan.dimensionLabel}${districtLabel ? ' // ' + districtLabel.toUpperCase() : ''}`,
       missionTitle: plan.missionTitle,
-      storyContext: plan.storyContext,
-      activeTask: `▸ ${plan.relaysTask} (${relaysStabilized}/${relaysTotal})`,
-      hint: 'Smash supply crates for HP & scrap; Heavy Attacks [Shift+LMB / L] shatter guard.',
+      storyContext: 'Regional objectives achieved — convergence signature rising at the central basin!',
+      activeTask: `▸ Approach Ground Zero to confront the Chapter Apex (Optional Relays: ${relaysStabilized}/${relaysTotal})`,
+      hint: 'Press [Y] or double-tap [Space] for powered Fracture Thruster Flight!',
     };
   }
 

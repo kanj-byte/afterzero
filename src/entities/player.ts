@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LoadedAssets } from '../core/assets.js';
 import { SUIT_COLORS } from '../core/data.js';
 import { ARMOR_TIERS, FIGHTING_STYLES } from '../world/openWorldData.js';
+import { computeSkillBonuses, type ComputedSkillBonuses } from '../systems/rpgSystem.js';
 import { computeInfectionStage } from '../core/rules.js';
 import { buildHumanRig, type HumanRigHandles } from './humanRig.js';
 import type {
@@ -82,20 +83,23 @@ export class PlayerController {
   public parryWindowTimer = 0;
   public parryFlashTimer = 0;
 
-  // Wall Climb / Mantle, Fracture Glider & Zipline Traversal state
+  // Wall Climb / Mantle, Fracture Glider, Powered Thruster Flight & Zipline Traversal
   public climbing = false;
   private climbCooldown = 0;
   public gliding = false;
+  public flying = false;
   public ziplining = false;
   private zipStart = new THREE.Vector3();
   private zipEnd = new THREE.Vector3();
   private zipProgress = 0;
   private zipDuration = 1;
 
-  // Armor Tier & Fighting Style Loadout
+  // Armor Tier, Fighting Style & RPG Skill Tree Bonuses
   public armorTier: ArmorTierId = 'recon_jacket';
   public fightingStyle: FightingStyleId = 'balanced';
+  public skillBonuses: ComputedSkillBonuses = computeSkillBonuses([]);
   private gliderWings: THREE.Group;
+  private thrusterPlumes: THREE.Group;
 
   // Ranged Weapon Heat & Recoil
   public weaponHeat = 0;
@@ -261,6 +265,30 @@ export class PlayerController {
     this.gliderWings.add(wingL, wingR);
     this.gliderWings.visible = false;
     this.rig.backMount.add(this.gliderWings);
+
+    // Iron Man-inspired Powered FRACTURE Repulsor Thruster Plumes (back + boots)
+    this.thrusterPlumes = new THREE.Group();
+    const plumeMat = new THREE.MeshBasicMaterial({
+      color: 0x70e8ff,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    });
+    const plumeGeo = new THREE.ConeGeometry(0.11, 0.72, 8);
+    plumeGeo.rotateX(Math.PI);
+    const backL = new THREE.Mesh(plumeGeo, plumeMat);
+    backL.position.set(-0.18, -0.24, -0.14);
+    const backR = new THREE.Mesh(plumeGeo, plumeMat);
+    backR.position.set(0.18, -0.24, -0.14);
+    const bootL = new THREE.Mesh(plumeGeo, plumeMat);
+    bootL.position.set(-0.16, -0.85, 0);
+    bootL.scale.set(0.85, 0.9, 0.85);
+    const bootR = new THREE.Mesh(plumeGeo, plumeMat);
+    bootR.position.set(0.16, -0.85, 0);
+    bootR.scale.set(0.85, 0.9, 0.85);
+    this.thrusterPlumes.add(backL, backR, bootL, bootR);
+    this.thrusterPlumes.visible = false;
+    this.rig.backMount.add(this.thrusterPlumes);
 
     // Energy Shield sphere VFX (only visible when Energy Shield ability is active)
     const shieldMat = new THREE.MeshStandardMaterial({
@@ -526,13 +554,35 @@ export class PlayerController {
     ).normalize();
   }
 
-  public setEquipment(armorTier: ArmorTierId, fightingStyle: FightingStyleId, path: EvolutionPath): void {
+  public setEquipment(
+    armorTier: ArmorTierId,
+    fightingStyle: FightingStyleId,
+    path: EvolutionPath,
+    skillBonuses?: ComputedSkillBonuses
+  ): void {
     this.armorTier = armorTier;
     this.fightingStyle = fightingStyle;
+    if (skillBonuses) this.skillBonuses = skillBonuses;
     const armorDef = ARMOR_TIERS.find((a) => a.id === armorTier) ?? ARMOR_TIERS[0];
     this.applyPathStats(path);
-    this.maxHp += armorDef.maxHpBonus;
+    this.maxHp += armorDef.maxHpBonus + this.skillBonuses.maxHpBonus;
     this.hp = Math.min(this.maxHp, this.hp);
+  }
+
+  public toggleFlight(): boolean {
+    if (this.downed || this.ziplining) return false;
+    if (this.flying) {
+      this.flying = false;
+      this.thrusterPlumes.visible = false;
+      return false;
+    }
+    if (this.energy < 14) return false;
+    this.flying = true;
+    this.grounded = false;
+    this.gliding = false;
+    this.vel.y = Math.max(this.vel.y, 6.5);
+    this.thrusterPlumes.visible = true;
+    return true;
   }
 
   public getArmorDamageReduction(): number {
@@ -577,7 +627,7 @@ export class PlayerController {
       return;
     }
     if (active && !this.blocking && this.stamina >= 8) {
-      this.parryWindowTimer = 0.24;
+      this.parryWindowTimer = 0.24 + this.skillBonuses.parryWindowBonus;
     }
     this.blocking = active && this.stamina > 2;
   }
@@ -780,7 +830,7 @@ export class PlayerController {
   public update(
     dt: number,
     elapsed: number,
-    input: { moveX: number; moveZ: number; sprint: boolean; jump: boolean },
+    input: { moveX: number; moveZ: number; sprint: boolean; jump: boolean; descend?: boolean },
     path: EvolutionPath,
     obstacles: ObstacleCylinder[],
     architectBlocks: ArchitectBlock[],
@@ -928,13 +978,20 @@ export class PlayerController {
 
     const stage1Regen = stage >= 1 ? 1.08 : 1.0;
     const energyRegen =
-      (path === 'fractured' ? 11.5 : 8.5) * (this.surgeTimer > 0 ? 2.4 : 1.0) * stage1Regen;
-    this.energy = Math.min(100, this.energy + energyRegen * dt);
+      (path === 'fractured' ? 11.5 : 8.5) *
+      (this.surgeTimer > 0 ? 2.4 : 1.0) *
+      stage1Regen *
+      this.skillBonuses.energyRegenMult;
+    if (!this.flying) {
+      this.energy = Math.min(100, this.energy + energyRegen * dt);
+    }
 
     if (this.ziplining) {
       this.zipProgress += dt / this.zipDuration;
       this.gliding = false;
+      this.flying = false;
       this.gliderWings.visible = false;
+      this.thrusterPlumes.visible = false;
       if (this.zipProgress >= 1) {
         this.ziplining = false;
         this.pos.copy(this.zipEnd);
@@ -951,11 +1008,76 @@ export class PlayerController {
     const isMoving = Math.abs(input.moveX) > 0.05 || Math.abs(input.moveZ) > 0.05;
     const canSprint = !this.blocking && input.sprint && isMoving && this.stamina > 4;
     this.isSprinting = canSprint;
-    if (canSprint) {
+    if (canSprint && !this.flying) {
       this.stamina = Math.max(0, this.stamina - 20 * dt);
     } else if (!this.blocking && this.dodgeTimer <= 0) {
-      const stamRegen = (this.surgeTimer > 0 ? 38 : 22) * (1 + armorDef.staminaRegenBonus);
+      const stamRegen =
+        (this.surgeTimer > 0 ? 38 : 22) *
+        (1 + armorDef.staminaRegenBonus) *
+        this.skillBonuses.staminaRegenMult;
       this.stamina = Math.min(100, this.stamina + stamRegen * dt);
+    }
+
+    // Iron Man-inspired Powered FRACTURE Thruster Flight!
+    if (this.flying) {
+      const boost = input.sprint && isMoving;
+      const fuelCost = (boost ? 12.5 : 6.8) * this.skillBonuses.flightFuelMult;
+      this.energy = Math.max(0, this.energy - fuelCost * dt);
+      if (this.energy <= 1) {
+        this.flying = false;
+        this.thrusterPlumes.visible = false;
+      } else {
+        this.grounded = false;
+        this.gliding = false;
+        this.gliderWings.visible = true;
+        this.thrusterPlumes.visible = true;
+        const pulse = (boost ? 1.45 : 0.92) + Math.sin(elapsed * 28) * 0.16;
+        this.thrusterPlumes.scale.set(1, pulse, 1);
+
+        _fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+        _right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+        _moveDir.set(0, 0, 0).addScaledVector(_fwd, -input.moveZ).addScaledVector(_right, input.moveX);
+
+        const flightSpd = (boost ? 28.5 : 17.5) * this.skillBonuses.flightSpeedMult;
+        if (_moveDir.lengthSq() > 0.001) {
+          _moveDir.normalize();
+          this.vel.x = THREE.MathUtils.lerp(this.vel.x, _moveDir.x * flightSpd, 1 - Math.exp(-7 * dt));
+          this.vel.z = THREE.MathUtils.lerp(this.vel.z, _moveDir.z * flightSpd, 1 - Math.exp(-7 * dt));
+          const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
+          let diff = targetYaw - this.facingYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.facingYaw += diff * (1 - Math.exp(-10 * dt));
+        } else {
+          this.vel.x = THREE.MathUtils.lerp(this.vel.x, 0, 1 - Math.exp(-5 * dt));
+          this.vel.z = THREE.MathUtils.lerp(this.vel.z, 0, 1 - Math.exp(-5 * dt));
+        }
+
+        const wantVy = input.jump ? 11.5 : input.descend ? -10.5 : Math.sin(elapsed * 2.5) * 0.35;
+        this.vel.y = THREE.MathUtils.lerp(this.vel.y, wantVy, 1 - Math.exp(-6.5 * dt));
+        this.model.rotation.x = THREE.MathUtils.lerp(this.model.rotation.x, boost ? 0.42 : isMoving ? 0.18 : 0.02, 1 - Math.exp(-8 * dt));
+
+        this.pos.x += this.vel.x * dt;
+        this.pos.y += this.vel.y * dt;
+        this.pos.z += this.vel.z * dt;
+        const groundY = getGroundY ? getGroundY(this.pos.x, this.pos.z) : 0;
+        this.pos.y = THREE.MathUtils.clamp(this.pos.y, groundY + 0.5, groundY + 48);
+        if (bounds.type === 'circle') {
+          const r = Math.hypot(this.pos.x, this.pos.z);
+          if (r > bounds.radius) {
+            this.pos.x = (this.pos.x / r) * bounds.radius;
+            this.pos.z = (this.pos.z / r) * bounds.radius;
+          }
+        } else {
+          this.pos.x = THREE.MathUtils.clamp(this.pos.x, -bounds.half, bounds.half);
+          this.pos.z = THREE.MathUtils.clamp(this.pos.z, -bounds.half, bounds.half);
+        }
+        this.shadowMesh.position.y = Math.max(0.03, groundY - this.pos.y + 0.03);
+        this.syncTransform();
+        return;
+      }
+    } else {
+      this.thrusterPlumes.visible = false;
     }
 
     // Dodge Roll active burst movement

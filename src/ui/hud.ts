@@ -43,6 +43,7 @@ import {
   OPEN_WORLD_REGIONS,
   WORLD_FACTIONS,
 } from '../world/openWorldData.js';
+import { OPTIONAL_WORLD_BOSSES, SKILL_TREE_NODES } from '../systems/rpgSystem.js';
 import type { ActiveWorldEncounter } from '../systems/worldSimulation.js';
 import {
   CRAFT_RECIPES,
@@ -79,6 +80,7 @@ import type {
   RemotePlayerState,
   RoomSummary,
   SaveData,
+  SkillNodeId,
   SubtitleSize,
   SuitColorId,
   SymbioteMutationId,
@@ -98,6 +100,10 @@ export interface HudCallbacks {
   onUnlockOrEquipWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
   onUpgradeWeapon: (id: WeaponId) => { ok: boolean; reason?: string };
   onUnlockOrEquipArmor: (id: ArmorTierId) => { ok: boolean; reason?: string };
+  onUnlockSkillNode: (id: SkillNodeId) => { ok: boolean; reason?: string };
+  onSwitchSaveSlot: (slot: 1 | 2 | 3) => void;
+  onStartNewGameInSlot: (slot: 1 | 2 | 3) => void;
+  getActiveSaveSlot: () => 1 | 2 | 3;
   onSelectFightingStyle: (id: FightingStyleId) => void;
   onSelectHomeTheme: (id: HomeThemeId) => void;
   onAdvanceWorldTime: (hours: number) => void;
@@ -881,6 +887,8 @@ export class HudManager {
     const quests = getQuestsForWorld(dimId);
     const toPct = (v: number) => Math.max(4, Math.min(96, ((v + 160) / 320) * 100));
 
+    const wb = OPTIONAL_WORLD_BOSSES[dimId];
+    const wbDefeated = this.lastSave.defeatedWorldBosses.includes(wb.id);
     this.modalContent.innerHTML = `
       <div class="modal-header">
         <h2 class="modal-title">OPEN-WORLD TACTICAL MAP — ${escapeHtml(dimId.toUpperCase())} (${timeLabel} ${phaseName} • ${weather.toUpperCase()})</h2>
@@ -902,6 +910,9 @@ export class HudManager {
                   </button>`;
               })
               .join('')}
+            <div style="position:absolute; left:${toPct(wb.x)}%; top:${toPct(wb.z)}%; transform:translate(-50%,-50%); background:${wbDefeated ? 'rgba(50,245,155,0.85)' : 'rgba(255,46,91,0.92)'}; color:#050910; padding:2px 6px; font-size:9px; font-weight:800; border:1px solid #fff;" title="${escapeHtml(wb.name)}">
+              ${wbDefeated ? '✓ WARDEN' : '☠ BOSS'}
+            </div>
             ${
               activeEncounter && isDim
                 ? `<div style="position:absolute; left:${toPct(activeEncounter.pos.x)}%; top:${toPct(activeEncounter.pos.z)}%; transform:translate(-50%,-50%); background:rgba(255,138,43,0.9); color:#050910; padding:3px 6px; font-size:9px; font-weight:800; border:1px solid #fff;">! EVENT</div>`
@@ -1244,22 +1255,28 @@ export class HudManager {
   }
 
   public openWorldsModal(): void {
+    const unlockedSet = new Set(this.lastSave.unlockedWorlds);
+    const completedSet = new Set(this.lastSave.completedWorlds);
     this.modalContent.innerHTML = `
       <div class="modal-header">
-        <h2 class="modal-title">FRACTURE DIMENSIONS (ALL 8 APOCALYPSES LIVE)</h2>
+        <h2 class="modal-title">FRACTURE DIMENSIONS — STORY-GATED PROGRESSION (${completedSet.size}/8 CLEARED)</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
+      </div>
+      <div style="font-size:12px; color:var(--muted);">
+        Dimensions unlock progressively as you complete each world’s regional story campaign &amp; chapter climax.
       </div>
       <div class="world-grid">
         ${WORLDS.map((w) => {
-          const cleared =
-            w.status === 'playable' &&
-            this.lastSave.completedWorlds.includes(w.id as PlayableDimensionId);
+          const isDim = w.status === 'playable';
+          const cleared = isDim && completedSet.has(w.id as PlayableDimensionId);
+          const unlocked = !isDim || unlockedSet.has(w.id) || cleared || w.id === 'impact';
+          const reqCh = isDim ? Math.max(1, w.index - 1) : 0;
           return `
-          <div class="world-card playable" style="border-color:${w.accent}66;">
+          <div class="world-card ${unlocked ? 'playable' : ''}" style="border-color:${unlocked ? w.accent + '66' : 'rgba(255,255,255,0.1)'}; opacity:${unlocked ? 1 : 0.56};">
             <div class="world-card-top">
-              <span class="world-name" style="color:${w.accent}">${escapeHtml(w.name)}</span>
-              <span class="world-tag ${cleared ? 'tag-clear' : 'tag-live'}">
-                ${cleared ? 'CLEARED' : w.status === 'hub' ? 'HUB' : w.status === 'creator' ? 'CREATOR' : 'PLAYABLE'}
+              <span class="world-name" style="color:${unlocked ? w.accent : 'var(--muted)'}">${escapeHtml(w.name)}</span>
+              <span class="world-tag ${cleared ? 'tag-clear' : unlocked ? 'tag-live' : 'tag-soon'}">
+                ${cleared ? 'CLEARED' : !unlocked ? `LOCKED (CH.${reqCh})` : w.status === 'hub' ? 'HUB' : w.status === 'creator' ? 'CREATOR' : 'UNLOCKED'}
               </span>
             </div>
             <div style="font-size:11px; color:#d8e6f8;">${escapeHtml(w.subtitle)} &bull; ${escapeHtml(w.catastrophe)}</div>
@@ -1271,7 +1288,9 @@ export class HudManager {
                   ? `<button class="btn btn-small btn-primary w-go" data-world="multiverse_hub" type="button">ENTER MULTIVERSE HUB</button>`
                   : w.id === 'realm_zero'
                     ? `<button class="btn btn-small btn-violet w-go" data-world="realm_zero" type="button">OPEN REALM ZERO</button>`
-                    : `<button class="btn btn-small btn-amber w-go" data-world="${w.id}" type="button">DEPLOY TO DIMENSION</button>`
+                    : unlocked
+                      ? `<button class="btn btn-small btn-amber w-go" data-world="${w.id}" type="button">DEPLOY TO DIMENSION</button>`
+                      : `<button class="btn btn-small" disabled style="opacity:0.55;" type="button">COMPLETE CHAPTER ${reqCh} TO UNLOCK</button>`
             }
           </div>`;
         }).join('')}
@@ -1545,6 +1564,28 @@ export class HudManager {
         </div>
       </div>
 
+      <div style="font-size:12px; letter-spacing:0.14em; color:var(--cyan);">0. RPG SKILL TREE — AVAILABLE SKILL POINTS: <b style="color:var(--amber);">${save.skillPoints}</b> (EARN BY LEVELING UP OR DEFEATING OPTIONAL WORLD BOSSES)</div>
+      <div class="world-grid">
+        ${SKILL_TREE_NODES.map((node) => {
+          const owned = save.unlockedSkills.includes(node.id);
+          const preOk = !node.prereq || save.unlockedSkills.includes(node.prereq);
+          const branchColor = node.branch === 'combat' ? '#ff8a2b' : node.branch === 'fracture' ? '#2de2ff' : '#32f59b';
+          return `
+            <div class="world-card" style="padding:9px; border-color:${owned ? 'var(--green)' : preOk ? branchColor + '88' : 'rgba(255,255,255,0.1)'}; opacity:${owned || preOk ? 1 : 0.55};">
+              <div class="world-card-top">
+                <span style="font-weight:700; font-size:12px; color:${owned ? 'var(--green)' : branchColor};">${owned ? '✓ ' : ''}${escapeHtml(node.name)}</span>
+                <span class="world-tag ${owned ? 'tag-clear' : 'tag-live'}">${owned ? 'UNLOCKED' : `${node.cost} SP`}</span>
+              </div>
+              <p class="world-desc">${escapeHtml(node.summary)}</p>
+              ${
+                owned
+                  ? `<button class="btn btn-small" disabled style="opacity:0.55;" type="button">ACTIVE PERK</button>`
+                  : `<button class="btn btn-small ${preOk ? 'btn-primary' : ''} skill-btn" data-sid="${node.id}" ${!preOk ? 'disabled style="opacity:0.5;"' : ''} type="button">${preOk ? `UNLOCK (${node.cost} SP)` : 'REQUIRES PRIOR NODE'}</button>`
+              }
+            </div>`;
+        }).join('')}
+      </div>
+
       <div style="font-size:12px; letter-spacing:0.14em; color:var(--amber);">A. RANGED WEAPON FORGE &amp; UPGRADES</div>
       <div class="world-grid">
         ${WEAPONS_CATALOG.map((w) => {
@@ -1742,6 +1783,14 @@ export class HudManager {
     `;
     this.showModal();
     document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.skill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = this.cb.onUnlockSkillNode(btn.dataset.sid as SkillNodeId);
+        if (!res.ok && res.reason) this.showAlert(res.reason.toUpperCase(), 2.4);
+        else this.showAlert('SKILL PERK UNLOCKED!', 1.8);
+        this.openCharacterModal(this.lastSave);
+      });
+    });
     this.modalContent.querySelectorAll<HTMLButtonElement>('.w-equip-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const res = this.cb.onUnlockOrEquipWeapon(btn.dataset.wid as WeaponId);
@@ -1846,6 +1895,19 @@ export class HudManager {
       <div class="modal-header">
         <h2 class="modal-title">DIFFICULTY, ACCESSIBILITY &amp; SYSTEM SETTINGS</h2>
         <button id="m-close" class="btn btn-small" type="button">CLOSE</button>
+      </div>
+
+      <div style="background:rgba(16,26,42,0.92); border:1px solid var(--border-cyan); padding:11px 13px; display:flex; flex-direction:column; gap:8px;">
+        <div style="font-size:11px; letter-spacing:0.15em; color:var(--cyan);">SAVE SLOTS (ACTIVE: SLOT ${this.cb.getActiveSaveSlot()})</div>
+        <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+          ${([1, 2, 3] as const)
+            .map((slot) => {
+              const active = this.cb.getActiveSaveSlot() === slot;
+              return `<button class="btn btn-small s-slot ${active ? 'btn-primary' : ''}" data-slot="${slot}" type="button">LOAD SLOT ${slot}${active ? ' (ACTIVE)' : ''}</button>`;
+            })
+            .join('')}
+          <button id="s-new-game" class="btn btn-small btn-amber" type="button">NEW GAME IN ACTIVE SLOT</button>
+        </div>
       </div>
 
       <div style="background:rgba(16,26,42,0.92); border:1px solid var(--border-amber); padding:11px 13px; display:flex; flex-direction:column; gap:8px;">
@@ -1959,6 +2021,17 @@ export class HudManager {
     this.showModal();
     document.getElementById('m-close')!.addEventListener('click', () => this.closeModal());
     document.getElementById('s-done')!.addEventListener('click', () => this.closeModal());
+    this.modalContent.querySelectorAll<HTMLButtonElement>('.s-slot').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const slot = Number(btn.dataset.slot) as 1 | 2 | 3;
+        this.cb.onSwitchSaveSlot(slot);
+        this.closeModal();
+      });
+    });
+    document.getElementById('s-new-game')?.addEventListener('click', () => {
+      this.cb.onStartNewGameInSlot(this.cb.getActiveSaveSlot());
+      this.closeModal();
+    });
     this.modalContent.querySelectorAll<HTMLButtonElement>('.s-diff').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = btn.dataset.d as DifficultyLevel;
@@ -2314,7 +2387,9 @@ export class HudManager {
       data.relaysStabilized,
       data.relaysTotal,
       this.lastSave?.campaignChapter ?? 1,
-      data.districtLabel
+      data.districtLabel,
+      this.lastSave?.completedQuests ?? [],
+      this.lastSave?.questStepProgress ?? {}
     );
     this.worldLabel.textContent = briefing.chapterLabel;
     this.objTitle.textContent = briefing.missionTitle;

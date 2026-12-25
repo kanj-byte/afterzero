@@ -71,6 +71,20 @@ export type HairStyleId = 'short_swept' | 'bob' | 'buzz' | 'braid_bun';
 export type WeatherStateId = 'clear' | 'overcast' | 'storm' | 'squall';
 export type RealmZeroTerrainStyle = 'flat' | 'hills' | 'canyon' | 'archipelago';
 export type RealmZeroPrivacy = 'public' | 'friends' | 'private';
+export type SkillBranchId = 'combat' | 'fracture' | 'survival';
+export type SkillNodeId =
+  | 'combat_precision'
+  | 'combat_parry_master'
+  | 'combat_breaker'
+  | 'combat_apex_strike'
+  | 'flight_thrusters'
+  | 'fracture_conduit'
+  | 'flight_hover_fire'
+  | 'fracture_singularity'
+  | 'surv_vitality'
+  | 'surv_scavenger'
+  | 'surv_stealth'
+  | 'surv_undying';
 
 export type SymbioteMutationId =
   | 'chitin_plate'
@@ -204,6 +218,9 @@ export interface SaveData {
   unlockedWeapons: WeaponId[];
   weaponRanks: Record<WeaponId, number>;
   unlockedArmorTiers: ArmorTierId[];
+  skillPoints: number;
+  unlockedSkills: SkillNodeId[];
+  defeatedWorldBosses: string[];
   symbioteMutations: SymbioteMutationId[];
   discoveredLore: string[];
   discoveredRegions: string[];
